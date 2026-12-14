@@ -14,8 +14,10 @@ export const POST: APIRoute = async ({ request, locals, params }) => {
   if (!id) return jsonResponse({ error: 'invalid' }, 400);
 
   const body = await readBody(request);
+  const decision = str(body.decision).toLowerCase();
+  if (decision !== 'accept' && decision !== 'reject') return jsonResponse({ error: 'invalid' }, 422);
   const action =
-    str(body.decision).toLowerCase() === 'reject'
+    decision === 'reject'
       ? WO_ACTION.contractor_reject
       : WO_ACTION.contractor_accept;
 

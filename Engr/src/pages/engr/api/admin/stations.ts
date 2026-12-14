@@ -22,7 +22,14 @@ export const POST: APIRoute = async ({ request, locals }) => {
 
   const body = await readBody(request);
   const id = str(body.id).trim();
+  const coordinate = (value: unknown) => {
+    const text = str(value).trim();
+    return text === '' ? null : Number(text);
+  };
   const input: StationInput = {
+    pin: 'latitude' in body || 'longitude' in body
+      ? { latitude: coordinate(body.latitude), longitude: coordinate(body.longitude) }
+      : undefined,
     name: str(body.name).trim(),
     affiliateOrgId: str(body.affiliate_org_id).trim(),
     regionId: str(body.region_id).trim() || null,

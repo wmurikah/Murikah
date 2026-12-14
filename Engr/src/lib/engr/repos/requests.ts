@@ -4,6 +4,8 @@
  * request. Nothing here formats money; there is none on this table.
  */
 import type { Client } from '@libsql/client/web';
+import { insertUpload, type Upload } from './attachments.ts';
+import type { StationPin } from '../stationPin.ts';
 
 export type Priority = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 export const PRIORITIES: Priority[] = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
@@ -30,7 +32,7 @@ export interface CategoryOption {
   name: string;
 }
 
-export interface RequestDetail {
+export interface RequestDetail extends StationPin {
   id: string;
   requestNo: string;
   stationName: string;
@@ -53,6 +55,7 @@ export interface AssetOption {
 }
 
 export interface RequestAttachment {
+  hasFile: boolean;
   id: string;
   kind: string;
   fileName: string;
@@ -60,6 +63,7 @@ export interface RequestAttachment {
 }
 
 export interface CreateRequestInput {
+  upload?: Upload | null;
   orgId: string;
   raisedBy: string;
   stationId: string;
@@ -214,7 +218,7 @@ export async function listRequestAttachments(
   requestId: string,
 ): Promise<RequestAttachment[]> {
   const res = await db.execute({
-    sql: `SELECT id, kind, file_name, file_url FROM attachments
+    sql: `SELECT id, kind, file_name, file_url, file_content IS NOT NULL AS has_file FROM attachments
            WHERE org_id = ? AND entity_type = 'service_request' AND entity_id = ?
         ORDER BY created_at`,
     args: [orgId, requestId],
@@ -223,6 +227,7 @@ export async function listRequestAttachments(
     id: String(r.id),
     kind: String(r.kind),
     fileName: String(r.file_name),
+    hasFile: Number(r.has_file) === 1,
     fileUrl: r.file_url == null ? null : String(r.file_url),
   }));
 }
@@ -237,7 +242,7 @@ export async function getRequestById(
     sql: `SELECT sr.id AS id, sr.request_no AS request_no, sr.issue AS issue,
                  sr.nature_of_breakdown AS nature_of_breakdown, sr.priority AS priority,
                  sr.status AS status, sr.is_repeat_call AS is_repeat_call, sr.raised_by,
-                 sr.created_at AS created_at, s.name AS station_name,
+                 sr.created_at AS created_at, s.name AS station_name, s.latitude, s.longitude,
                  a.tag AS asset_tag, a.name AS asset_name,
                  c.name AS category_name, e.full_name AS engineer_name
             FROM service_requests sr
@@ -262,6 +267,8 @@ export async function getRequestById(
     id: String(row.id),
     requestNo: String(row.request_no),
     stationName: String(row.station_name),
+    latitude: row.latitude == null ? null : Number(row.latitude),
+    longitude: row.longitude == null ? null : Number(row.longitude),
     assetName,
     categoryName: row.category_name == null ? null : String(row.category_name),
     assignedEngineerName: row.engineer_name == null ? null : String(row.engineer_name),
@@ -330,6 +337,7 @@ export async function createRequest(
               input.assignedEngineerId ?? null,
             ],
           },
+          ...(input.upload ? [insertUpload(input.orgId, input.raisedBy, 'service_request', id, input.upload)] : []),
           {
             sql: `INSERT INTO audit_logs
                     (org_id, actor_user_id, action, entity_type, entity_id, after_json)

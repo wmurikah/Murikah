@@ -6,6 +6,7 @@ export const prerender = false;
  * station id to edit. Gate: stations.manage. The form posts to the write
  * endpoint, which redirects back to the list on success.
  */
+import { stationMapUrl } from '@engr/stationPin';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
@@ -67,7 +68,7 @@ const formAffiliates = affiliates;
   {
     errorCode === 'invalid' && (
       <p class="engr-error" role="alert">
-        Check the name, region and status, then try again.
+        Check the name, region, status and map coordinates, then try again.
       </p>
     )
   }
@@ -152,6 +153,25 @@ const formAffiliates = affiliates;
           />
         </div>
         <div class="engr-field">
+          <label for="latitude">Pin latitude</label>
+          <input id="latitude" name="latitude" type="number" class="engr-input" step="any"
+            min="-90" max="90" placeholder="-1.2921" value={s?.latitude ?? ''} />
+        </div>
+        <div class="engr-field">
+          <label for="longitude">Pin longitude</label>
+          <input id="longitude" name="longitude" type="number" class="engr-input" step="any"
+            min="-180" max="180" placeholder="36.8219" value={s?.longitude ?? ''} />
+        </div>
+        <div class="engr-formgrid__full">
+          <p class="engr-field__hint">Enter both coordinates in decimal degrees or clear both to remove the pin.</p>
+          <div class="engr-actionbar">
+            <button type="button" class="engr-btn engr-btn--secondary" id="pin-here" hidden>Use current location</button>
+            <a id="pin-map" target="_blank" rel="noopener noreferrer"
+              href={s && stationMapUrl(s)} hidden={!s || !stationMapUrl(s)}>Check pin on map</a>
+          </div>
+          <p id="pin-message" role="status"></p>
+        </div>
+        <div class="engr-field">
           <label for="status">Status</label>
           <select id="status" class="engr-select" name="status">
             <option value="ACTIVE" selected={(s?.status ?? 'ACTIVE') === 'ACTIVE'}>
@@ -177,6 +197,42 @@ const formAffiliates = affiliates;
 </EngrLayout>
 
 <script>
+  import { stationMapUrl } from '@engr/stationPin';
+  document.addEventListener('astro:page-load', () => {
+    const lat = document.querySelector<HTMLInputElement>('#latitude');
+    const lng = document.querySelector<HTMLInputElement>('#longitude');
+    const here = document.querySelector<HTMLButtonElement>('#pin-here');
+    const map = document.querySelector<HTMLAnchorElement>('#pin-map');
+    const message = document.querySelector<HTMLElement>('#pin-message');
+    if (lat && lng && here && map && message) {
+      const preview = () => {
+        const url = stationMapUrl({ latitude: lat.valueAsNumber, longitude: lng.valueAsNumber });
+        lat.required = !!lng.value;
+        lng.required = !!lat.value;
+        map.hidden = !url;
+        if (url) map.href = url;
+      };
+      lat.addEventListener('input', preview);
+      lng.addEventListener('input', preview);
+      preview();
+      here.hidden = !navigator.geolocation;
+      here.addEventListener('click', () => {
+        here.disabled = true;
+        message.textContent = 'Finding your location…';
+        navigator.geolocation.getCurrentPosition(({ coords }) => {
+          lat.value = coords.latitude.toFixed(6);
+          lng.value = coords.longitude.toFixed(6);
+          preview();
+          message.textContent = 'Check the pin before saving.';
+          here.disabled = false;
+        }, () => {
+          message.textContent = 'Location unavailable. Enter both coordinates manually.';
+          here.disabled = false;
+        }, { timeout: 10000, enableHighAccuracy: true });
+      });
+    }
+  });
+
   // The API performs the authoritative affiliate/region validation. This
   // client filter only keeps the choices relevant on the form.
   document.addEventListener('astro:page-load', () => {
@@ -196,3 +252,7 @@ const formAffiliates = affiliates;
     filter();
   });
 </script>
+
+<style>
+  #pin-here[hidden] { display: none; }
+</style>

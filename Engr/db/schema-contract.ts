@@ -95,6 +95,7 @@ export const REQUIRED_COLUMNS: Record<string, string[]> = {
   organisations: ['parent_org_id'],
   regions: ['currency', 'affiliate_org_id'],
   stations: ['affiliate_org_id'],
+  attachments: ['file_content'],
   users: ['is_platform_owner', 'session_version'],
   lpos: [
     'region_id',

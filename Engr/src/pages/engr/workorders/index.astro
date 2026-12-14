@@ -75,6 +75,7 @@ if (allowed) {
     ) : (
       <WorkOrderList
         rows={rows}
+        canDecide={actorDataScope(engr.roles) === 'contractor' && can(Astro.locals, 'workorder.accept')}
         basePath="/workorders"
         emptyText="No work orders match this filter."
       />

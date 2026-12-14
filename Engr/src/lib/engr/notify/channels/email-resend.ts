@@ -3,10 +3,45 @@
  * verified EMAIL_FROM address. Outside production, or without credentials, it
  * does not call the provider and defers the row so it remains retryable.
  */
-import type { Channel, SendResult } from './types';
+import type { Channel, OutboundNotification, SendResult } from './types';
 
 interface ResendResponse {
   id?: string;
+}
+
+async function emailContent(notification: OutboundNotification, email: string) {
+  const title = notification.subject ?? 'Engineering Rhythm notification';
+  const number = title.match(/\bWO-\d{4}-\d+\b/)?.[0];
+  if (notification.entityType !== 'work_order' || !notification.entityId || !number) {
+    return { subject: title, text: notification.body ?? title };
+  }
+  // Keep recipient addresses and internal IDs out of the transport headers.
+  const messageId = async (id: string) => {
+    const key = JSON.stringify([
+      notification.orgId,
+      notification.entityId,
+      email.trim().toLowerCase(),
+      id,
+    ]);
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+    const hash = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join(
+      '',
+    );
+    return `<${hash}@engr.murikah.com>`;
+  };
+  const headers: Record<string, string> = { 'Message-ID': await messageId(notification.id) };
+  if (notification.threadRootId) {
+    const root = await messageId(notification.threadRootId);
+    headers['In-Reply-To'] = root;
+    headers.References = root;
+  }
+  const portal = notification.portal ? '/' + notification.portal : '';
+  const url = `https://engr.murikah.com${portal}/workorders/${encodeURIComponent(notification.entityId)}`;
+  return {
+    subject: `Engineering Rhythm · Work order ${number}`,
+    text: [title, notification.body, 'Open work order: ' + url].filter(Boolean).join('\n\n'),
+    headers,
+  };
 }
 
 export const emailChannel: Channel = {
@@ -16,8 +51,6 @@ export const emailChannel: Channel = {
     if (env.mode !== 'production' || !env.email) {
       return { outcome: 'deferred', message: 'email delivery is not configured' };
     }
-    const subject = notification.subject ?? 'Engineering Rhythm notification';
-    const text = notification.body ?? subject;
     try {
       const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
@@ -28,8 +61,7 @@ export const emailChannel: Channel = {
         body: JSON.stringify({
           from: env.email.from,
           to: [recipient.email],
-          subject,
-          text,
+          ...(await emailContent(notification, recipient.email)),
         }),
       });
       if (!res.ok) return { outcome: 'failed', message: `resend http ${res.status}` };

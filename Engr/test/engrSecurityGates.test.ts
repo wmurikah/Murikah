@@ -298,6 +298,7 @@ async function loadMutationRoute(path: string): Promise<(context: object) => Pro
     '@engr/repos/approvers': stub('export const usersWithPermission = async () => [];'),
     '@engr/notify': stub('export const enqueue = async () => {};'),
     '@engr/auth/dataScope': stub("export const actorDataScope = () => 'org';"),
+    '@engr/repos/attachments': pathToFileURL(join(files, 'lib/engr/repos/attachments.ts')).href,
     '@engr/auth/attachmentUrls': pathToFileURL(join(files, 'lib/engr/auth/attachmentUrls.ts')).href,
     '@engr/workflow/respond': stub(`
       export const jsonResponse = (value, status) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });

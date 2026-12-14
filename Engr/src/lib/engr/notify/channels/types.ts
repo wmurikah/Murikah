@@ -15,6 +15,8 @@ export interface OutboundNotification {
   templateKey: string | null;
   entityType: string | null;
   entityId: string | null;
+  threadRootId?: string;
+  portal?: 'contractor' | 'technician';
 }
 
 export interface DeliveryRecipient {
