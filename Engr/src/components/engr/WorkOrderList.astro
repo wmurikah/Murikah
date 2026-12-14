@@ -1,15 +1,22 @@
 ---
 /** A compact table of work orders, each linking to its detail under basePath. */
+import ContractorDecision from './ContractorDecision.astro';
 import type { WorkOrderListRow } from '@engr/repos/workOrders';
 import { shortDate } from '@engr/format';
 interface Props {
   rows: WorkOrderListRow[];
   basePath: string;
   emptyText: string;
+  canDecide?: boolean;
 }
-const { rows, basePath, emptyText } = Astro.props;
+const { rows, basePath, emptyText, canDecide = false } = Astro.props;
 ---
 
+{
+  canDecide && Astro.url.searchParams.has('error') && (
+    <p class="engr-error" role="alert">The decision could not be saved. Check the latest status and try again.</p>
+  )
+}
 {
   rows.length === 0 ? (
     <p class="engr-empty">{emptyText}</p>
@@ -37,6 +44,7 @@ const { rows, basePath, emptyText } = Astro.props;
             <tr>
               <td>
                 <a href={`${basePath}/${r.id}`}>{r.woNo}</a>
+                {canDecide && r.status === 'CONTRACTOR_NOTIFIED' && <ContractorDecision id={r.id} woNo={r.woNo} />}
               </td>
               <td>{r.stationName}</td>
               <td class="engr-col-mid">{r.contractorName ?? 'Unassigned'}</td>

@@ -48,6 +48,9 @@ const isUnread = (r: InAppRow): boolean => r.status === 'QUEUED' || r.status ===
             <div class="engr-noti__body">
               <p class="engr-noti__subject">{r.subject ?? 'Notification'}</p>
               {r.body && <p class="engr-noti__text">{r.body}</p>}
+              {r.entityType === 'work_order' && r.entityId && (
+                <a href={`/workorders/${encodeURIComponent(r.entityId)}`}>Open work order</a>
+              )}
               <p class="engr-meta">
                 <span>{relativeAge(r.createdAt)} ago</span>
                 {!isUnread(r) && <span>Read</span>}

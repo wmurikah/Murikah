@@ -2,6 +2,7 @@
 export const prerender = false;
 
 /** Stations list. Gate: stations.view; create/edit gates on stations.manage. */
+import { stationMapUrl } from '@engr/stationPin';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import EmptyState from '@/components/engr/EmptyState.astro';
 import { getEngrEnv } from '@engr/env';
@@ -85,7 +86,11 @@ if (allowed) {
             {rows.map((r) => (
               <tr>
                 <td>{canManage ? <a href={`/admin/stations/${r.id}`}>{r.code}</a> : r.code}</td>
-                <td>{r.name}</td>
+                <td>
+                  {r.name} {stationMapUrl(r) && (
+                    <a href={stationMapUrl(r)} target="_blank" rel="noopener noreferrer">Map pin</a>
+                  )}
+                </td>
                 <td>{r.affiliateName}</td>
                 <td>{r.regionName ?? 'Not set'}</td>
                 <td>{r.managerName ?? 'Not set'}</td>

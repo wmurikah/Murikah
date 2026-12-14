@@ -8,6 +8,7 @@ export const prerender = false;
  * see it; actions gate on requests.accept, requests.reject and workorder.create
  * plus workorder.assign.
  */
+import { stationMapUrl } from '@engr/stationPin';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
@@ -41,7 +42,7 @@ let status = '';
 let contractors: ContractorOption[] = [];
 let slas: SlaOption[] = [];
 let attachments: (RequestAttachment & { safeUrl: string | null })[] = [];
-let workOrder: { id: string; woNo: string; status: string; createdBy: string } | null = null;
+let workOrder: { id: string; woNo: string; status: string; createdBy: string; portalReady: boolean } | null = null;
 const canManageRouting = can(Astro.locals, 'engineer_assignments.manage');
 
 if (allowed && id) {
@@ -63,7 +64,17 @@ if (allowed && id) {
       ]);
     }
     const woRes = await db.execute({
-      sql: `SELECT id, wo_no, status, created_by FROM work_orders
+      sql: `SELECT id, wo_no, status, created_by,
+               (SELECT COUNT(DISTINCT p.key) FROM contractors c
+                  JOIN users u ON u.id = c.portal_user_id AND u.org_id = c.org_id
+                  JOIN user_roles ur ON ur.user_id = u.id
+                  JOIN roles r ON r.id = ur.role_id AND (r.org_id IS NULL OR r.org_id = u.org_id)
+                  JOIN role_permissions rp ON rp.role_id = r.id
+                  JOIN permissions p ON p.id = rp.permission_id
+                 WHERE c.id = wo.contractor_id AND c.org_id = wo.org_id
+                   AND u.status = 'ACTIVE' AND u.deleted_at IS NULL
+                   AND p.key IN ('workorder.view', 'workorder.accept')) AS portal_grants
+               FROM work_orders wo
              WHERE request_id = ? AND org_id = ? AND deleted_at IS NULL
          ORDER BY created_at DESC LIMIT 1`,
       args: [id, engr.orgId],
@@ -75,6 +86,7 @@ if (allowed && id) {
         woNo: String(woRow.wo_no),
         status: String(woRow.status),
         createdBy: String(woRow.created_by),
+        portalReady: Number(woRow.portal_grants) === 2,
       };
   }
 }
@@ -113,7 +125,9 @@ const errorMessage = errorCode
       <>
         <dl class="engr-detail">
           <dt>Location</dt>
-          <dd>{detail.stationName}</dd>
+          <dd>{detail.stationName} {stationMapUrl(detail) && (
+            <a href={stationMapUrl(detail)} target="_blank" rel="noopener noreferrer">Open map pin</a>
+          )}</dd>
           <dt>Asset or equipment</dt>
           <dd>{detail.assetName ?? 'Not specified'}</dd>
           <dt>Category</dt>
@@ -142,7 +156,9 @@ const errorMessage = errorCode
             <ul class="engr-checklist">
               {attachments.map((a) => (
                 <li>
-                  {a.safeUrl ? (
+                  {a.hasFile ? (
+                    <a href={`/api/attachments/${a.id}`} download>{a.fileName}</a>
+                  ) : a.safeUrl ? (
                     <a
                       href={a.safeUrl}
                       target="_blank"
@@ -265,6 +281,12 @@ const errorMessage = errorCode
         {status === 'ACCEPTED' && workOrder?.status === 'CREATED' && canAssign && (
           <div class="engr-panel">
             <h2>Approve contractor assignment</h2>
+            {!workOrder.portalReady && (
+              <p class="engr-notice" role="alert">
+                This contractor cannot respond in the portal yet. Ask an administrator to link an active
+                account with permission to view and accept work orders in Contractors.
+              </p>
+            )}
             {workOrder.createdBy === engr.userId ? (
               <p class="engr-empty">
                 A different manager must approve a work order prepared by this account.

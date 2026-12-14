@@ -22,6 +22,7 @@ import { resolveEngineerInCharge } from '@engr/repos/engineerAssignments';
 import { usersWithPermission } from '@engr/repos/approvers';
 import { enqueue } from '@engr/notify';
 import { actorDataScope } from '@engr/auth/dataScope';
+import { exceedsUploadLimit, parseUpload } from '@engr/repos/attachments';
 import { safeAttachmentUrl } from '@engr/auth/attachmentUrls';
 
 interface Intake {
@@ -34,6 +35,7 @@ interface Intake {
   isRepeatCall: boolean;
   attachmentUrl: string | null;
   attachmentKind: string;
+  file?: FormDataEntryValue | null;
 }
 
 const ATTACHMENT_KINDS = new Set(['PHOTO', 'VIDEO', 'DOCUMENT']);
@@ -98,6 +100,7 @@ async function readIntake(request: Request): Promise<Intake> {
     natureOfBreakdown: String(form.get('nature_of_breakdown') ?? '').trim() || null,
     priority: normalisePriority(String(form.get('priority') ?? 'MEDIUM')),
     isRepeatCall: form.get('is_repeat_call') != null,
+    file: form.get('attachment_file'),
     attachmentUrl: String(form.get('attachment_url') ?? '').trim() || null,
     attachmentKind: ATTACHMENT_KINDS.has(kind) ? kind : 'PHOTO',
   };
@@ -111,6 +114,10 @@ export const POST: APIRoute = async ({ request, locals }) => {
   try {
     requirePermission(locals, 'requests.create');
 
+    if (exceedsUploadLimit(request)) {
+      return json ? jsonResponse({ error: 'attachment' }, 413)
+        : redirect(request, '/requests/new?error=attachment');
+    }
     const input = await readIntake(request);
     if (!input.stationId || !input.issue) {
       return json
@@ -125,6 +132,13 @@ export const POST: APIRoute = async ({ request, locals }) => {
     if (input.attachmentUrl && !attachmentUrl) {
       return json
         ? jsonResponse({ error: 'attachment', message: 'Use an approved HTTPS file link.' }, 422)
+        : redirect(request, '/requests/new?error=attachment');
+    }
+    const selected = input.file != null && !(input.file instanceof File && !input.file.name && !input.file.size);
+    const upload = selected ? await parseUpload(input.file, true) : null;
+    if (selected && (!upload || attachmentUrl)) {
+      return json
+        ? jsonResponse({ error: 'attachment', message: 'Choose one supported file up to 2 MB.' }, 422)
         : redirect(request, '/requests/new?error=attachment');
     }
     const db = await getDb(environment);
@@ -178,6 +192,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
       priority: input.priority,
       isRepeatCall: input.isRepeatCall,
       assignedEngineerId: engineerId,
+      upload,
     });
 
     // Record a photo or video attachment, if one was linked.

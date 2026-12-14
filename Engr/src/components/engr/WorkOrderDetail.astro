@@ -13,7 +13,12 @@ import type { TechnicianOption } from '@engr/repos/techniciansPick';
 import type { RateItemOption, JobCardRecord, SpareRow } from '@engr/repos/jobCards';
 import type { JsaRecord } from '@engr/repos/jsa';
 import type { ArrivalRecord } from '@engr/repos/arrivals';
-import { formatMoneyMinor } from '@engr/format';
+import ContractorDecision from './ContractorDecision.astro';
+import { stationMapUrl } from '@engr/stationPin';
+import { getDb } from '@engr/db';
+import { getEngrEnv } from '@engr/env';
+import { canUploadJobCard, listJobCardFiles, JOB_CARD_TYPES } from '@engr/repos/attachments';
+import { shortDate, formatMoneyMinor } from '@engr/format';
 
 interface Props {
   wo: WorkOrderDetail;
@@ -40,13 +45,21 @@ const {
 
 const has = (action: WoAction) => actions.includes(action);
 const api = `/api/workorders/${wo.id}`;
+const actor = Astro.locals.engr!;
+const canUpload = canUploadJobCard(wo, actor);
+const jobCardFiles = actor.perms.includes('jobcard.view')
+  ? await listJobCardFiles(await getDb(getEngrEnv(), Astro.locals), actor.orgId, wo.id)
+  : [];
+const pin = stationMapUrl(wo);
 const spareRows = [1, 2, 3, 4, 5, 6];
 const errorMessage = errorCode
-  ? errorCode === 'conflict'
-    ? 'The work order changed since this page loaded. It has been refreshed.'
-    : errorCode === 'forbidden'
-      ? 'You are not allowed to perform that action.'
-      : 'That action could not be completed. Check the details and try again.'
+  ? errorCode === 'attachment'
+    ? 'Choose a PDF, JPEG, PNG or WebP job card up to 2 MB.'
+    : errorCode === 'conflict'
+      ? 'The work order changed since this page loaded. It has been refreshed.'
+      : errorCode === 'forbidden'
+        ? 'You are not allowed to perform that action.'
+        : 'That action could not be completed. Check the details and try again.'
   : null;
 ---
 
@@ -57,6 +70,20 @@ const errorMessage = errorCode
     </p>
   )
 }
+
+<div class="engr-actionbar">
+  <a class="engr-btn engr-btn--secondary" data-astro-reload href={`/workorders/${wo.id}/print`}>Print / Save PDF</a>
+  {pin && <a href={pin} target="_blank" rel="noopener noreferrer">Open location pin</a>}
+</div>
+{wo.scope && <p><strong>{wo.scope}</strong> {wo.equipment}</p>}
+{wo.breakdown && <p>{wo.breakdown}</p>}
+
+{has('contractor_accept') && has('contractor_reject') && (
+  <div class="engr-panel">
+    <h2>Contractor decision</h2>
+    <ContractorDecision id={wo.id} woNo={wo.woNo} />
+  </div>
+)}
 
 <p class="engr-meta">
   <span>Status <strong>{wo.status}</strong></span>
@@ -96,6 +123,32 @@ const errorMessage = errorCode
   )
 }
 
+{(canUpload || jobCardFiles.length > 0) && (
+  <section class="engr-panel" id="job-card-files">
+    <h2>Contractor job cards</h2>
+    {jobCardFiles.length > 0 && (
+      <ul>
+        {jobCardFiles.map(file => (
+          <li><a href={`/api/attachments/${file.id}`} download>{file.name}</a> · {shortDate(file.createdAt)}</li>
+        ))}
+      </ul>
+    )}
+    {canUpload && (
+      <form data-astro-reload method="post" action={`${api}/jobcard-file`} enctype="multipart/form-data" class="engr-form">
+        <div class="engr-field">
+          <label for="job-card-file">Attach your company’s job card for review</label>
+          <input type="file" class="engr-input" id="job-card-file" name="job_card_file" required
+            accept={JOB_CARD_TYPES} aria-describedby="job-card-help" />
+          <p id="job-card-help" class="engr-field__hint">
+            PDF, JPEG, PNG or WebP up to 2 MB. Uploading a file leaves the work order status unchanged.
+          </p>
+        </div>
+        <button type="submit" class="engr-btn engr-btn--secondary">Upload job card</button>
+      </form>
+    )}
+  </section>
+)}
+
 <h2 class="engr-card__label" style="margin-top:1.5rem">Timeline</h2>
 <WorkOrderTimeline
   createdAt={wo.createdAt}
@@ -105,34 +158,6 @@ const errorMessage = errorCode
   onsiteAt={wo.onsiteAt}
   closedAt={wo.closedAt}
 />
-
-{
-  (has('contractor_accept') || has('contractor_reject')) && (
-    <div class="engr-panel">
-      <h2>Contractor decision</h2>
-      <div class="engr-actionbar">
-        <form method="post" action={`${api}/contractor-decision`}>
-          <input type="hidden" name="decision" value="accept" />
-          <button type="submit" class="engr-btn engr-btn--primary">
-            Accept work order
-          </button>
-        </form>
-      </div>
-      <form method="post" action={`${api}/contractor-decision`} class="engr-form">
-        <input type="hidden" name="decision" value="reject" />
-        <div class="engr-field">
-          <label for="cd-reason">Reason for rejection</label>
-          <textarea id="cd-reason" class="engr-textarea" name="reason" maxlength="500" />
-        </div>
-        <div class="engr-actionbar">
-          <button type="submit" class="engr-btn engr-btn--danger">
-            Reject work order
-          </button>
-        </div>
-      </form>
-    </div>
-  )
-}
 
 {
   has('assign_technician') && (

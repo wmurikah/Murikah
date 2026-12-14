@@ -5,6 +5,7 @@
  * is scoped by org_id. Status is never changed here; that is the state machine.
  */
 import type { Client } from '@libsql/client/web';
+import type { StationPin } from '../stationPin';
 import { enqueue } from '../notify';
 import type { WoStatus } from '../workflow/workOrderState';
 
@@ -259,7 +260,12 @@ export interface WorkOrderListRow {
   createdAt: string;
 }
 
-export interface WorkOrderDetail extends WorkOrderListRow {
+export interface WorkOrderDetail extends WorkOrderListRow, StationPin {
+  address: string | null;
+  scope: string | null;
+  breakdown: string | null;
+  priority: string | null;
+  equipment: string | null;
   stationId: string;
   stationManagerId: string | null;
   contractorId: string | null;
@@ -285,9 +291,9 @@ const LIST_SELECT = `
          c.name AS contractor_name,
          t.full_name AS technician_name
     FROM work_orders wo
-    JOIN stations s ON s.id = wo.station_id
-    LEFT JOIN contractors c ON c.id = wo.contractor_id
-    LEFT JOIN technicians t ON t.id = wo.technician_id
+    JOIN stations s ON s.id = wo.station_id AND s.org_id = wo.org_id
+    LEFT JOIN contractors c ON c.id = wo.contractor_id AND c.org_id = wo.org_id
+    LEFT JOIN technicians t ON t.id = wo.technician_id AND t.org_id = wo.org_id
    WHERE wo.org_id = ? AND wo.deleted_at IS NULL`;
 
 function mapListRow(row: Record<string, unknown>): WorkOrderListRow {
@@ -331,7 +337,7 @@ export async function listForContractor(
   const res = await db.execute({
     sql: `${LIST_SELECT}
             AND wo.contractor_id IN (SELECT id FROM contractors WHERE org_id = ? AND portal_user_id = ?)
-       ORDER BY wo.created_at DESC LIMIT 200`,
+       ORDER BY (wo.status = 'CONTRACTOR_NOTIFIED') DESC, wo.created_at DESC LIMIT 200`,
     args: [orgId, orgId, userId],
   });
   return res.rows.map((r) => mapListRow(r as Record<string, unknown>));
@@ -373,7 +379,7 @@ export async function listForStationManager(
 }
 
 export async function getWorkOrderDetail(
-  db: Client,
+  db: Pick<Client, 'execute'>,
   orgId: string,
   id: string,
 ): Promise<WorkOrderDetail | null> {
@@ -385,13 +391,19 @@ export async function getWorkOrderDetail(
                  s.name AS station_name, s.station_manager_id AS station_manager_id,
                  c.name AS contractor_name, c.portal_user_id AS contractor_portal_user_id,
                  t.full_name AS technician_name, t.portal_user_id AS technician_portal_user_id,
-                 sla.name AS sla_name, r.request_no AS request_no
+                 sla.name AS sla_name, r.request_no AS request_no, s.latitude, s.longitude, s.address,
+                 COALESCE(r.issue, ps.name) AS scope, r.nature_of_breakdown, r.priority,
+                 a.tag AS asset_tag, a.name AS asset_name, cat.name AS category_name
             FROM work_orders wo
-            JOIN stations s ON s.id = wo.station_id
-            LEFT JOIN contractors c ON c.id = wo.contractor_id
-            LEFT JOIN technicians t ON t.id = wo.technician_id
-            LEFT JOIN slas sla ON sla.id = wo.sla_id
-            LEFT JOIN service_requests r ON r.id = wo.request_id
+            JOIN stations s ON s.id = wo.station_id AND s.org_id = wo.org_id
+            LEFT JOIN contractors c ON c.id = wo.contractor_id AND c.org_id = wo.org_id
+            LEFT JOIN technicians t ON t.id = wo.technician_id AND t.org_id = wo.org_id
+            LEFT JOIN slas sla ON sla.id = wo.sla_id AND sla.org_id = wo.org_id
+            LEFT JOIN service_requests r ON r.id = wo.request_id AND r.org_id = wo.org_id
+            LEFT JOIN assets a ON a.id = wo.asset_id AND a.org_id = wo.org_id
+            LEFT JOIN asset_categories cat ON cat.id = wo.category_id AND cat.org_id = wo.org_id
+            LEFT JOIN pm_occurrences po ON po.id = wo.pm_occurrence_id AND po.org_id = wo.org_id
+            LEFT JOIN pm_schedules ps ON ps.id = po.pm_schedule_id AND ps.org_id = wo.org_id
            WHERE wo.id = ? AND wo.org_id = ? AND wo.deleted_at IS NULL LIMIT 1`,
     args: [id, orgId],
   });
@@ -401,6 +413,14 @@ export async function getWorkOrderDetail(
     ...mapListRow(row),
     status: String(row.status) as WoStatus,
     stationId: String(row.station_id),
+    latitude: row.latitude == null ? null : Number(row.latitude),
+    longitude: row.longitude == null ? null : Number(row.longitude),
+    address: row.address == null ? null : String(row.address),
+    scope: row.scope == null ? null : String(row.scope),
+    breakdown: row.nature_of_breakdown == null ? null : String(row.nature_of_breakdown),
+    priority: row.priority == null ? null : String(row.priority),
+    equipment: [row.asset_tag, row.asset_name].filter(Boolean).join(' · ') ||
+      (row.category_name == null ? null : String(row.category_name)),
     stationManagerId: row.station_manager_id == null ? null : String(row.station_manager_id),
     contractorId: row.contractor_id == null ? null : String(row.contractor_id),
     contractorPortalUserId:
@@ -432,7 +452,7 @@ export type WorkOrderReadScope = 'org' | 'station' | 'contractor' | 'technician'
  * actor's record by copying its URL or calling the JSON endpoint directly.
  */
 export async function getWorkOrderForActor(
-  db: Client,
+  db: Pick<Client, 'execute'>,
   orgId: string,
   id: string,
   scope: WorkOrderReadScope,

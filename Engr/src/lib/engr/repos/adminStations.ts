@@ -5,6 +5,7 @@
  * affiliate. Codes are generated and immutable.
  */
 import type { Client } from '@libsql/client/web';
+import { stationMapUrl, type StationPin } from '../stationPin.ts';
 import { nextOrganisationCode } from './organisationCodes';
 import { listRegionAffiliates } from './adminRegions';
 
@@ -19,7 +20,7 @@ export type AdminResult =
   | { ok: true; id?: string }
   | { ok: false; code: 'conflict' | 'invalid' | 'not_found'; message: string };
 
-export interface StationRow {
+export interface StationRow extends StationPin {
   id: string;
   code: string;
   affiliateName: string;
@@ -30,7 +31,7 @@ export interface StationRow {
   status: string;
 }
 
-export interface StationDetail {
+export interface StationDetail extends StationPin {
   id: string;
   code: string;
   affiliateOrgId: string;
@@ -43,6 +44,7 @@ export interface StationDetail {
 }
 
 export interface StationInput {
+  pin?: StationPin;
   name: string;
   /** Current UI always supplies this; legacy internal callers may omit it. */
   affiliateOrgId?: string | null;
@@ -62,7 +64,7 @@ export interface StationActor {
 
 export async function listStationsAdmin(db: Client, orgId: string): Promise<StationRow[]> {
   const res = await db.execute({
-    sql: `SELECT s.id, s.code, s.name, s.is_base, s.status,
+    sql: `SELECT s.id, s.code, s.name, s.latitude, s.longitude, s.is_base, s.status,
                  r.name AS region_name, u.full_name AS manager_name,
                  CASE
                    WHEN owner.parent_org_id IS NULL AND
@@ -83,6 +85,8 @@ export async function listStationsAdmin(db: Client, orgId: string): Promise<Stat
     id: String(r.id),
     code: String(r.code),
     name: String(r.name),
+    latitude: r.latitude == null ? null : Number(r.latitude),
+    longitude: r.longitude == null ? null : Number(r.longitude),
     affiliateName: String(r.affiliate_name),
     regionName: r.region_name === null ? null : String(r.region_name),
     managerName: r.manager_name === null ? null : String(r.manager_name),
@@ -98,7 +102,7 @@ export async function getStation(
 ): Promise<StationDetail | null> {
   const res = await db.execute({
     sql: `SELECT id, code, name, COALESCE(affiliate_org_id, org_id) AS affiliate_org_id,
-                   region_id, address, station_manager_id, is_base, status
+                   region_id, address, latitude, longitude, station_manager_id, is_base, status
             FROM stations WHERE id = ? AND org_id = ? AND deleted_at IS NULL LIMIT 1`,
     args: [id, orgId],
   });
@@ -110,6 +114,8 @@ export async function getStation(
     name: String(row.name),
     affiliateOrgId: String(row.affiliate_org_id),
     regionId: row.region_id === null ? null : String(row.region_id),
+    latitude: row.latitude == null ? null : Number(row.latitude),
+    longitude: row.longitude == null ? null : Number(row.longitude),
     address: row.address === null ? null : String(row.address),
     stationManagerId: row.station_manager_id === null ? null : String(row.station_manager_id),
     isBase: Number(row.is_base) === 1,
@@ -120,6 +126,9 @@ export async function getStation(
 const STATUSES = new Set(['ACTIVE', 'INACTIVE']);
 
 function validate(input: StationInput): string | null {
+  if (input.pin && (input.pin.latitude !== null || input.pin.longitude !== null) && !stationMapUrl(input.pin)) {
+    return 'Enter a valid latitude and longitude together.';
+  }
   if (!input.name) return 'A name is required.';
   if (!STATUSES.has(input.status)) return 'Choose a valid status.';
   return null;
@@ -191,14 +200,14 @@ export async function createStation(
     try {
       const code = await nextOrganisationCode(tx, ctx.orgId, 'station');
       await tx.execute({
-        sql: `INSERT INTO stations (id, org_id, affiliate_org_id, code, name, region_id, address, station_manager_id, is_base, status)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        args: [id, ctx.orgId, affiliateOrgId, code, input.name, input.regionId, input.address, input.stationManagerId, input.isBase ? 1 : 0, input.status],
+        sql: `INSERT INTO stations (id, org_id, affiliate_org_id, code, name, region_id, address, latitude, longitude, station_manager_id, is_base, status)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [id, ctx.orgId, affiliateOrgId, code, input.name, input.regionId, input.address, input.pin?.latitude ?? null, input.pin?.longitude ?? null, input.stationManagerId, input.isBase ? 1 : 0, input.status],
       });
       await tx.execute({
         sql: `INSERT INTO audit_logs (org_id, actor_user_id, action, entity_type, entity_id, after_json)
               VALUES (?, ?, 'stations.create', 'station', ?, ?)`,
-        args: [ctx.orgId, ctx.userId, id, JSON.stringify({ code, name: input.name, affiliateOrgId })],
+        args: [ctx.orgId, ctx.userId, id, JSON.stringify({ code, name: input.name, affiliateOrgId, pin: input.pin })],
       });
       await tx.commit();
       return { ok: true, id };
@@ -242,12 +251,18 @@ export async function updateStation(
         return { ok: false, code: 'conflict', message: 'Finish pending asset transfers before changing this location affiliate.' };
       }
     }
+    const previousPin = { latitude: current.latitude, longitude: current.longitude };
     const upd = await tx.execute({
       sql: `UPDATE stations
-               SET name = ?, affiliate_org_id = ?, region_id = ?, address = ?, station_manager_id = ?, is_base = ?, status = ?
+               SET name = ?, affiliate_org_id = ?, region_id = ?, address = ?,
+                   latitude = CASE WHEN ? THEN ? ELSE latitude END,
+                   longitude = CASE WHEN ? THEN ? ELSE longitude END,
+                   station_manager_id = ?, is_base = ?, status = ?
              WHERE id = ? AND org_id = ? AND deleted_at IS NULL
                AND COALESCE(affiliate_org_id, org_id) = ?`,
-      args: [input.name, affiliateOrgId, input.regionId, input.address, input.stationManagerId, input.isBase ? 1 : 0, input.status, id, ctx.orgId, current.affiliateOrgId],
+      args: [input.name, affiliateOrgId, input.regionId, input.address,
+        input.pin ? 1 : 0, input.pin?.latitude ?? null, input.pin ? 1 : 0, input.pin?.longitude ?? null,
+        input.stationManagerId, input.isBase ? 1 : 0, input.status, id, ctx.orgId, current.affiliateOrgId],
     });
     if (upd.rowsAffected === 0) {
       await tx.rollback();
@@ -257,8 +272,8 @@ export async function updateStation(
       sql: `INSERT INTO audit_logs (org_id, actor_user_id, action, entity_type, entity_id, before_json, after_json)
             VALUES (?, ?, 'stations.update', 'station', ?, ?, ?)`,
       args: [ctx.orgId, ctx.userId, id,
-        JSON.stringify({ name: current.name, affiliateOrgId: current.affiliateOrgId, regionId: current.regionId }),
-        JSON.stringify({ name: input.name, affiliateOrgId, regionId: input.regionId })],
+        JSON.stringify({ name: current.name, affiliateOrgId: current.affiliateOrgId, regionId: current.regionId, pin: previousPin }),
+        JSON.stringify({ name: input.name, affiliateOrgId, regionId: input.regionId, pin: input.pin ?? previousPin })],
     });
     await tx.commit();
     return { ok: true, id };

@@ -7,16 +7,20 @@ import WorkOrderList from '@/components/engr/WorkOrderList.astro';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
 import { listForContractor, type WorkOrderListRow } from '@engr/repos/workOrders';
+import { contractorForUser } from '@engr/repos/techniciansPick';
 import { can } from '@engr/auth/rbac';
 
 const engr = Astro.locals.engr;
 if (!engr) return Astro.redirect('/login');
 
 const allowed = can(Astro.locals, 'workorder.view');
+const canDecide = can(Astro.locals, 'workorder.accept');
+let linked = false;
 let rows: WorkOrderListRow[] = [];
 if (allowed) {
   const db = await getDb(getEngrEnv(), Astro.locals);
   rows = await listForContractor(db, engr.orgId, engr.userId);
+  linked = rows.length > 0 || !!(await contractorForUser(db, engr.orgId, engr.userId));
 }
 ---
 
@@ -34,11 +38,23 @@ if (allowed) {
         You do not have access to work orders.
       </p>
     ) : (
-      <WorkOrderList
-        rows={rows}
-        basePath="/contractor/workorders"
-        emptyText="No work orders are assigned to you."
-      />
+      <>
+        {!canDecide && (
+          <p class="engr-notice">
+            Ask an administrator for permission to accept or reject work orders.
+          </p>
+        )}
+        <WorkOrderList
+          canDecide={canDecide}
+          rows={rows}
+          basePath="/contractor/workorders"
+          emptyText={
+            linked
+              ? 'No work orders are assigned to you.'
+              : 'Ask an administrator to link this portal account to your contractor record.'
+          }
+        />
+      </>
     )
   }
 </EngrLayout>

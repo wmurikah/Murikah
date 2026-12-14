@@ -1,0 +1,155 @@
+---
+export const prerender = false;
+
+import { actorDataScope } from '@engr/auth/dataScope';
+import { getEngrEnv } from '@engr/env';
+import { getDb } from '@engr/db';
+import { getWorkOrderForActor } from '@engr/repos/workOrders';
+import { shortDate, orgDisplayName } from '@engr/format';
+import { stationMapUrl } from '@engr/stationPin';
+
+const actor = Astro.locals.engr;
+if (!actor) return Astro.redirect('/login');
+if (!actor.perms.includes('workorder.view')) return new Response('Forbidden', { status: 403 });
+const db = await getDb(getEngrEnv(), Astro.locals);
+const wo = await getWorkOrderForActor(
+  db,
+  actor.orgId,
+  Astro.params.id!,
+  actorDataScope(actor.roles),
+  actor.userId,
+);
+if (!wo) return new Response('Work order not found', { status: 404 });
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+const pin = stationMapUrl(wo);
+const milestones = [
+  ['Created', wo.createdAt],
+  ['Contractor accepted', wo.contractorAcceptedAt],
+  ['Technician assigned', wo.techAssignedAt],
+  ['Technician accepted', wo.techAcceptedAt],
+  ['On site', wo.onsiteAt],
+  ['Closed', wo.closedAt],
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Work order {wo.woNo}</title>
+  </head>
+  <body>
+    <nav>
+      <a href={`/workorders/${wo.id}`}>Back to work order</a>
+      <button type="button" id="print">Print / Save PDF</button>
+    </nav>
+    <main>
+      <header>
+        <strong>{orgDisplayName(actor.orgName, actor.orgSlug)}</strong>
+        <h1>Work order {wo.woNo}</h1>
+        <p>{wo.status.replaceAll('_', ' ')} · {wo.source.replaceAll('_', ' ')} {wo.requestNo}</p>
+      </header>
+      <h2>Scope of work</h2>
+      <p>{wo.scope || wo.equipment || wo.source.replaceAll('_', ' ')}</p>
+      {wo.breakdown && <p>{wo.breakdown}</p>}
+      <dl>
+        {wo.priority && <Fragment><dt>Priority</dt><dd>{wo.priority}</dd></Fragment>}
+        {wo.equipment && <Fragment><dt>Equipment</dt><dd>{wo.equipment}</dd></Fragment>}
+        <dt>Location</dt><dd>{wo.stationName} {wo.address}</dd>
+        {pin && <Fragment>
+          <dt>Map pin</dt><dd><a href={pin}>{wo.latitude}, {wo.longitude}</a></dd>
+        </Fragment>}
+        <dt>Contractor</dt><dd>{wo.contractorName ?? 'Unassigned'}</dd>
+        <dt>Technician</dt><dd>{wo.technicianName ?? 'Unassigned'}</dd>
+        {wo.slaName && <Fragment><dt>Service level</dt><dd>{wo.slaName}</dd></Fragment>}
+      </dl>
+      <h2>Work history</h2>
+      <dl>
+        {milestones.map(([label, date]) => date && (
+          <Fragment><dt>{label}</dt><dd>{shortDate(date)}</dd></Fragment>
+        ))}
+      </dl>
+      <footer>{wo.woNo} · Generated {shortDate(new Date().toISOString())}</footer>
+    </main>
+    <script>
+      document.getElementById('print')?.addEventListener('click', () => window.print());
+    </script>
+  </body>
+</html>
+
+<style>
+  body {
+    margin: auto;
+    max-width: 46rem;
+    padding: 1.5rem;
+    font:
+      1rem/1.5 system-ui,
+      sans-serif;
+    color: #172c40;
+    overflow-wrap: anywhere;
+  }
+  nav {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    margin-bottom: 2rem;
+  }
+  button {
+    background: #172c40;
+    color: white;
+    border: none;
+    padding: 0.8rem 1rem;
+    border-radius: 0.4rem;
+    cursor: pointer;
+  }
+  a {
+    color: inherit;
+  }
+  header,
+  footer {
+    border-top: 2px solid;
+    padding-top: 1rem;
+  }
+  h1 {
+    font-size: 1.6rem;
+    margin: 0.5rem 0;
+  }
+  h2 {
+    font-size: 1.15rem;
+    border-bottom: 1px solid #bbc6d1;
+    padding-bottom: 0.45rem;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: 38% 1fr;
+    row-gap: 0.5rem;
+  }
+  dt {
+    font-weight: 600;
+  }
+  dd {
+    margin: 0;
+  }
+  p {
+    white-space: pre-line;
+  }
+  footer {
+    margin-top: 2rem;
+    font-size: 0.85rem;
+  }
+  @media print {
+    nav {
+      display: none;
+    }
+    body {
+      color: black;
+      padding: 0;
+      font-size: 11pt;
+    }
+    dl {
+      break-inside: avoid;
+    }
+  }
+</style>

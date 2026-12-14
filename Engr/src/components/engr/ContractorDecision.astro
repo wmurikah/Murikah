@@ -1,0 +1,27 @@
+---
+interface Props {
+  id: string;
+  woNo: string;
+}
+const { id, woNo } = Astro.props;
+const action = `/api/workorders/${id}/contractor-decision`;
+---
+
+<div class="engr-actionbar" role="group" aria-label={`Decision for ${woNo}`}>
+  <form method="post" action={action}>
+    <input type="hidden" name="decision" value="accept" />
+    <button type="submit" class="engr-btn engr-btn--primary">Accept work order</button>
+  </form>
+  <details>
+    <summary class="engr-btn engr-btn--danger">Reject work order</summary>
+    <form method="post" action={action} class="engr-form">
+      <input type="hidden" name="decision" value="reject" />
+      <div class="engr-field">
+        <label for={`reason-${id}`}>Reason for rejection</label>
+        <textarea id={`reason-${id}`} class="engr-textarea" name="reason" maxlength="500"
+        ></textarea>
+      </div>
+      <button type="submit" class="engr-btn engr-btn--danger">Confirm rejection</button>
+    </form>
+  </details>
+</div>

@@ -4,10 +4,10 @@ export const prerender = false;
 /**
  * Request intake. A station manager raises a request with the inputs the
  * workflow lists: station, asset or equipment, issue, nature of breakdown, a
- * repeat-call flag, priority, and a photo or video attachment (linked by URL,
- * since object storage is bound in a later prompt). Gate: requests.create.
+ * repeat-call flag, priority, and an optional local file. Gate: requests.create.
  * Stations, categories and assets are all scoped to the organisation.
  */
+import { REQUEST_TYPES } from '@engr/repos/attachments';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import EmptyState from '@/components/engr/EmptyState.astro';
 import { getEngrEnv } from '@engr/env';
@@ -36,7 +36,7 @@ const errorMessage =
     : errorCode === 'station'
       ? 'Choose a location that belongs to your organisation.'
       : errorCode === 'attachment'
-        ? 'Use an approved HTTPS file link, or leave the attachment blank.'
+        ? 'Choose a valid PDF, JPEG, PNG, WebP or MP4 up to 2 MB, or leave the attachment blank.'
         : errorCode
           ? 'The request could not be created. Please try again.'
           : null;
@@ -83,7 +83,7 @@ if (allowed) {
             {errorMessage}
           </p>
         )}
-        <form method="post" action="/api/requests" class="engr-form" enctype="multipart/form-data">
+        <form data-astro-reload method="post" action="/api/requests" class="engr-form" enctype="multipart/form-data">
           <div class="engr-field">
             <label for="station">Location</label>
             <select id="station" class="engr-select" name="station_id" required>
@@ -155,30 +155,12 @@ if (allowed) {
           </div>
 
           <div class="engr-field">
-            <label for="attachment_url">
-              Photo or video link <span class="engr-field__hint">(optional)</span>
-            </label>
-            <input
-              id="attachment_url"
-              class="engr-input"
-              name="attachment_url"
-              type="url"
-              maxlength="500"
-              placeholder="https://"
-            />
-            <p class="engr-field__hint">
-              Paste an approved HTTPS file link. Ask your administrator which file hosts are
-              allowed.
+            <label for="attachment_file">Attach file <span class="engr-field__hint">(optional)</span></label>
+            <input type="file" class="engr-input" name="attachment_file" id="attachment_file"
+              accept={REQUEST_TYPES} aria-describedby="attachment-help" />
+            <p class="engr-field__hint" id="attachment-help">
+              Choose a PDF, JPEG, PNG, WebP or MP4 from your device (up to 2 MB).
             </p>
-          </div>
-
-          <div class="engr-field">
-            <label for="attachment_kind">Attachment type</label>
-            <select id="attachment_kind" class="engr-select" name="attachment_kind">
-              <option value="PHOTO">Photo</option>
-              <option value="VIDEO">Video</option>
-              <option value="DOCUMENT">Document</option>
-            </select>
           </div>
 
           <div class="engr-actions">

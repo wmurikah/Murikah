@@ -27,7 +27,7 @@ import type { DeliveryEnv } from './env';
 import { deliveryReadiness } from './readiness.ts';
 import { channelFor } from './channels/registry.ts';
 import type { DeliveryRecipient, OutboundNotification } from './channels/types';
-import { recordNotificationEvent, type NotificationAuditEvent } from './deliveryAudit';
+import { recordNotificationEvent, type NotificationAuditEvent } from './deliveryAudit.ts';
 import {
   authMessageForDelivery,
   authMessageKeyReady,
@@ -364,6 +364,31 @@ export async function runDispatch(
       });
       await auditDelivery('failed', 'FAILED', `no adapter for channel ${effectiveKey}`);
       continue;
+    }
+
+    if (effectiveKey === 'EMAIL' && notification.entityType === 'work_order' && notification.entityId) {
+      if (row.recipient_contractor_id != null) notification.portal = 'contractor';
+      else if (row.recipient_technician_id != null) notification.portal = 'technician';
+      // Only reference a previous message addressed to this same recipient on this order.
+      // The current row is already claimed as SENT and must be excluded.
+      try {
+        const previous = await db.execute({
+          sql: `SELECT id FROM notifications
+                 WHERE org_id = ? AND entity_type = 'work_order' AND entity_id = ?
+                   AND (channel = 'EMAIL' OR (channel = 'SMS' AND error = 'sms monthly cap reached, delivered by email'))
+                   AND status IN ('SENT', 'READ') AND id <> ?
+                   AND recipient_user_id IS ? AND recipient_contractor_id IS ? AND recipient_technician_id IS ?
+                 ORDER BY sent_at, created_at, rowid LIMIT 1`,
+          args: [orgId, notification.entityId, id,
+            row.recipient_user_id == null ? null : String(row.recipient_user_id),
+            row.recipient_contractor_id == null ? null : String(row.recipient_contractor_id),
+            row.recipient_technician_id == null ? null : String(row.recipient_technician_id)],
+        });
+        if (previous.rows.length) notification.threadRootId = String(previous.rows[0].id);
+      } catch {
+        // A threading lookup failure must never strand a claimed notification.
+        console.warn('Work order email reference unavailable', id);
+      }
     }
 
     const result = await adapter.send(notification, recipient, env);
