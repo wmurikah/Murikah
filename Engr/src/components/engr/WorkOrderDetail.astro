@@ -127,9 +127,9 @@ const errorMessage = errorCode
   <section class="engr-panel" id="job-card-files">
     <h2>Contractor job cards</h2>
     {jobCardFiles.length > 0 && (
-      <ul>
+      <ul data-engr-list>
         {jobCardFiles.map(file => (
-          <li><a href={`/api/attachments/${file.id}`} download>{file.name}</a> · {shortDate(file.createdAt)}</li>
+          <li data-fields={JSON.stringify({ File: file.name, Date: shortDate(file.createdAt) })}><a href={`/api/attachments/${file.id}`} download>{file.name}</a> · {shortDate(file.createdAt)}</li>
         ))}
       </ul>
     )}
@@ -371,9 +371,9 @@ const errorMessage = errorCode
         </dl>
       )}
       {spares.length > 0 && (
-        <ul class="engr-card__list">
+        <ul data-engr-list class="engr-card__list">
           {spares.map((s) => (
-            <li>
+            <li data-fields={JSON.stringify({ Description: s.description, Quantity: String(s.qty), Rate: s.unitRateMinor == null ? 'Rate not set' : formatMoneyMinor(s.unitRateMinor, s.currency) })}>
               <span>
                 {s.description} ({s.qty})
               </span>

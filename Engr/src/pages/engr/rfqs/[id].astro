@@ -175,9 +175,9 @@ const rfqId = rfq?.id ?? '';
 
         <section aria-labelledby="rfq-invites" class="engr-panel">
           <h2 id="rfq-invites">Invitations</h2>
-          <ul class="engr-card__list">
+          <ul data-engr-list class="engr-card__list">
             {rfq.invitations.map((i) => (
-              <li>
+              <li data-fields={JSON.stringify({ Contractor: i.contractorName, Status: i.status })}>
                 <span>{i.contractorName}</span>
                 <span class="engr-status">{i.status}</span>
               </li>
@@ -190,9 +190,10 @@ const rfqId = rfq?.id ?? '';
           {submittedQuotes.length === 0 ? (
             <p class="engr-empty">No quotes submitted yet.</p>
           ) : (
-            <div class="engr-quotes">
+            <div data-engr-list class="engr-quotes">
               {submittedQuotes.map((q) => (
                 <article
+                  data-fields={JSON.stringify({ Contractor: q.contractorName, Quote: q.quoteNo ?? 'Quote', 'Site visit': q.siteVisitDone ? 'Done' : 'Not done' })}
                   class={`engr-quote${q.status === 'SELECTED' ? ' engr-quote--selected' : ''}`}
                 >
                   <div class="engr-quote__head">

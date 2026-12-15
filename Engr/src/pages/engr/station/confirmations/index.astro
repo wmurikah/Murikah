@@ -60,9 +60,9 @@ const closures = canClosure ? rows.filter((r) => r.status === 'WORK_DONE_PENDING
             {arrivals.length === 0 ? (
               <p class="engr-empty">No arrivals to confirm.</p>
             ) : (
-              <div style="display:grid;gap:1rem;margin-top:0.5rem">
+              <div data-engr-list style="display:grid;gap:1rem;margin-top:0.5rem">
                 {arrivals.map((r) => (
-                  <div class="engr-card">
+                  <div data-fields={JSON.stringify({ 'Work order': r.woNo, Location: r.stationName, Technician: r.technicianName ?? 'Unassigned' })} class="engr-card">
                     <p class="engr-card__label">{r.woNo}</p>
                     <p class="engr-meta">
                       <span>
@@ -97,9 +97,9 @@ const closures = canClosure ? rows.filter((r) => r.status === 'WORK_DONE_PENDING
             {closures.length === 0 ? (
               <p class="engr-empty">No closures to confirm.</p>
             ) : (
-              <div style="display:grid;gap:1rem;margin-top:0.5rem">
+              <div data-engr-list style="display:grid;gap:1rem;margin-top:0.5rem">
                 {closures.map((r) => (
-                  <div class="engr-card">
+                  <div data-fields={JSON.stringify({ 'Work order': r.woNo, Location: r.stationName, Technician: r.technicianName ?? 'Unassigned' })} class="engr-card">
                     <p class="engr-card__label">{r.woNo}</p>
                     <p class="engr-meta">
                       <span>

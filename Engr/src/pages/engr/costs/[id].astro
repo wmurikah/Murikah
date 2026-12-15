@@ -271,9 +271,9 @@ const rows = cost
           {cost.approvals.length === 0 ? (
             <p class="engr-empty">No decisions recorded yet.</p>
           ) : (
-            <ul class="engr-card__list">
+            <ul data-engr-list class="engr-card__list">
               {cost.approvals.map((a) => (
-                <li>
+                <li data-fields={JSON.stringify({ Level: String(a.level), Approver: a.approverName ?? 'Unknown', Decision: a.decision })}>
                   <span>
                     Level {a.level}, {a.approverName ?? 'Unknown'}
                   </span>

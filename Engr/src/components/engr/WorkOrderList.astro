@@ -42,7 +42,7 @@ const { rows, basePath, emptyText, canDecide = false } = Astro.props;
         <tbody>
           {rows.map((r) => (
             <tr>
-              <td>
+              <td data-filter-value={r.woNo}>
                 <a href={`${basePath}/${r.id}`}>{r.woNo}</a>
                 {canDecide && r.status === 'CONTRACTOR_NOTIFIED' && <ContractorDecision id={r.id} woNo={r.woNo} />}
               </td>

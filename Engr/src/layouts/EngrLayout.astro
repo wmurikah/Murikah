@@ -23,6 +23,7 @@ import '@fontsource-variable/inter/wght.css';
 import '@/styles/global.css';
 import '@/styles/engr.css';
 import { ClientRouter } from 'astro:transitions';
+import ListTools from '@/components/engr/ListTools.astro';
 import EngrIcon from '@/components/engr/EngrIcon.astro';
 import { orgDisplayName } from '@engr/format';
 import { actorDataScope } from '@engr/auth/dataScope';
@@ -120,7 +121,7 @@ const rawGroups: NavGroup[] = [
         ? { href: '/', label: 'Dashboard', icon: 'dashboard', match: ['/'] }
         : null,
       has('reports.view')
-        ? { href: '/reports', label: 'Report centre', icon: 'dashboard' }
+        ? { href: '/reports', label: 'Report centre', icon: 'reports' }
         : null,
     ]),
   },
@@ -152,7 +153,7 @@ const rawGroups: NavGroup[] = [
   },
   {
     label: 'Procurement',
-    icon: 'rfqs',
+    icon: 'procurement',
     items: visibleNavItems([
       rfqHref
         ? {
@@ -200,7 +201,7 @@ const rawGroups: NavGroup[] = [
           }
         : null,
       has('bill.view')
-        ? { href: '/invoices', label: 'Invoices', icon: 'bills' }
+        ? { href: '/invoices', label: 'Invoices', icon: 'invoice' }
         : null,
       has('payment.view') || has('payment.record')
         ? { href: '/payments', label: 'Payments', icon: 'payments', badgeKey: 'payments' }
@@ -246,10 +247,10 @@ const rawGroups: NavGroup[] = [
         ? { href: '/admin/notifications', label: 'Notification settings', icon: 'bell' }
         : null,
       isPlatformOwner
-        ? { href: '/admin/security', label: 'Security settings', icon: 'roles' }
+        ? { href: '/admin/security', label: 'Security settings', icon: 'shield' }
         : null,
       has('audit.view')
-        ? { href: '/admin/audit', label: 'Audit history', icon: 'roles' }
+        ? { href: '/admin/audit', label: 'Audit history', icon: 'audit' }
         : null,
     ]),
   },
@@ -306,6 +307,7 @@ const groupActive = (group: NavGroup) => group.items.some(activeItem);
                     <span class="engr-orgid__name">{orgName}</span>
                   </span>
                 </a>
+                <button type="button" class="engr-navclose" aria-label="Close menu" data-navclose>×</button>
               </div>
 
               {showSwitcher && (
@@ -372,11 +374,11 @@ const groupActive = (group: NavGroup) => group.items.some(activeItem);
                 {accountEmail && <span class="engr-account__email">{accountEmail}</span>}
               </div>
               <a href="/mfa/enroll" class="engr-btn engr-btn--ghost engr-account__signout">
-                Security
+                <EngrIcon name="lock" /><span>Security</span>
               </a>
               <form method="post" action="/api/auth/logout">
                 <button type="submit" class="engr-btn engr-btn--ghost engr-account__signout">
-                  Sign out
+                  <EngrIcon name="logout" /><span>Sign out</span>
                 </button>
               </form>
             </div>
@@ -393,6 +395,7 @@ const groupActive = (group: NavGroup) => group.items.some(activeItem);
       )
     }
 
+    <ListTools />
     <script>
       // The chevron glyph is decorative; the group icon carries meaning. Rotate
       // it with CSS via the [open] state (see engr.css). The group icon reuses
@@ -419,17 +422,6 @@ const groupActive = (group: NavGroup) => group.items.some(activeItem);
         }
       };
       document.addEventListener('astro:page-load', finishLoader);
-
-      // Escape closes the mobile drawer (attached once, acts on the live shell).
-      document.addEventListener('keydown', (e) => {
-        if (e.key !== 'Escape') return;
-        const shell = document.querySelector('.engr-shell');
-        if (shell?.classList.contains('is-open')) {
-          shell.classList.remove('is-open');
-          shell.querySelector('[data-navtoggle]')?.setAttribute('aria-expanded', 'false');
-          shell.querySelector('[data-navscrim]')?.setAttribute('hidden', '');
-        }
-      });
 
       // ---- Single-signal guard: one request per mutating control --------------
       // On the first submit of a form, mark its submit button busy and block
@@ -467,13 +459,18 @@ const groupActive = (group: NavGroup) => group.items.some(activeItem);
       let pendingRefreshing = false;
       let pendingRequest: AbortController | undefined;
       function enhance() {
-        const shell = document.querySelector('.engr-shell');
-        if (!shell) return;
+        const shell = document.querySelector<HTMLElement>('.engr-shell');
+        if (!shell || shell.classList.contains('is-enhanced')) return;
         shell.classList.add('is-enhanced');
         const btn = shell.querySelector<HTMLButtonElement>('[data-navtoggle]');
         const scrim = shell.querySelector<HTMLElement>('[data-navscrim]');
+        const closeButton = shell.querySelector<HTMLButtonElement>('[data-navclose]');
+        const main = shell.querySelector('main');
         const close = () => {
+          if (!shell.classList.contains('is-open')) return;
           shell.classList.remove('is-open');
+          main?.removeAttribute('inert');
+          btn?.focus();
           btn?.setAttribute('aria-expanded', 'false');
           scrim?.setAttribute('hidden', '');
         };
@@ -481,18 +478,29 @@ const groupActive = (group: NavGroup) => group.items.some(activeItem);
           shell.classList.add('is-open');
           btn?.setAttribute('aria-expanded', 'true');
           scrim?.removeAttribute('hidden');
+          main?.setAttribute('inert', '');
+          closeButton?.focus();
         };
         btn?.addEventListener('click', () =>
           shell.classList.contains('is-open') ? close() : open(),
         );
+        closeButton?.addEventListener('click', close);
         scrim?.addEventListener('click', close);
+        shell.addEventListener('keydown', (event) => {
+          if (event.key === 'Escape') close();
+        });
+        const observer = new ResizeObserver(() => {
+          if (btn && !btn.getClientRects().length) close();
+        });
+        if (btn) observer.observe(btn);
+        document.addEventListener('astro:before-swap', () => observer.disconnect(), { once: true });
         shell.querySelectorAll('.engr-navlink').forEach((a) => a.addEventListener('click', close));
       }
 
       const badgeText = (n: number) => (n > 99 ? '99+' : String(n));
       async function refreshPending() {
         if (document.hidden || pendingRefreshing) return;
-        const shell = document.querySelector('.engr-shell');
+        const shell = document.querySelector<HTMLElement>('.engr-shell');
         if (!shell) return;
         pendingRefreshing = true;
         const controller = new AbortController();

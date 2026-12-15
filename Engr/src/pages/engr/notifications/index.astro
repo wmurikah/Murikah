@@ -42,12 +42,12 @@ const isUnread = (r: InAppRow): boolean => r.status === 'QUEUED' || r.status ===
     rows.length === 0 ? (
       <p class="engr-empty">You have no notifications.</p>
     ) : (
-      <ul class="engr-notilist">
+      <ul data-engr-list class="engr-notilist">
         {rows.map((r) => (
-          <li class={`engr-noti${isUnread(r) ? ' engr-noti--unread' : ''}`}>
+          <li data-fields={JSON.stringify({ Status: isUnread(r) ? 'Unread' : 'Read', Subject: r.subject ?? 'Notification' })} class={`engr-noti${isUnread(r) ? ' engr-noti--unread' : ''}`}>
             <div class="engr-noti__body">
               <p class="engr-noti__subject">{r.subject ?? 'Notification'}</p>
-              {r.body && <p class="engr-noti__text">{r.body}</p>}
+              {r.body && <p data-search-text class="engr-noti__text">{r.body}</p>}
               {r.entityType === 'work_order' && r.entityId && (
                 <a href={`/workorders/${encodeURIComponent(r.entityId)}`}>Open work order</a>
               )}
