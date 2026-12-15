@@ -221,7 +221,11 @@ function svg(
     const label = String(row[groupIndex] || 'Not set');
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }
-  const groups = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 10);
+  const groups = [...counts].sort((a, b) => b[1] - a[1]);
+  if (groups.length > 10) {
+    const remaining = groups.splice(9);
+    groups.push(['Other groups', remaining.reduce((sum, [, n]) => sum + n, 0)]);
+  }
   const largest = Math.max(1, ...groups.map((entry) => entry[1]));
   const summary = groups
     .map(([name, count], index) => {

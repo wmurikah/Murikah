@@ -52,6 +52,8 @@
   function enhanceList(list: HTMLElement, index: number) {
     if (list.dataset.enhanced) return;
     const table = list instanceof HTMLTableElement ? list : null;
+    const reportForm = table?.hasAttribute('data-report')
+      ? document.querySelector<HTMLFormElement>('#report-filters') : null;
     const wrapper = table ? table.parentElement! : list;
     const body = table ? table.tBodies[0] : list;
     if (!body?.children.length) return;
@@ -68,7 +70,7 @@
           if (!key) return;
           const cell = element.cells[i];
           const text = cell?.dataset.filterValue ?? cell?.textContent ?? '';
-          values[key] = text.trim().replace(/\s+/g, ' ') || 'Not set';
+          values[key] = reportForm ? text : text.trim().replace(/\s+/g, ' ') || 'Not set';
         });
       } else {
         const fields: Record<string, string | null> = JSON.parse(element.dataset.fields ?? '{}');
@@ -121,6 +123,15 @@
     const reset = tools.querySelector<HTMLButtonElement>('[data-reset]')!;
     const chips = tools.querySelector<HTMLElement>('[data-chips]')!;
     const empty = tools.querySelector<HTMLElement>('[data-empty]')!;
+    // Reports are filtered on the server before the 50-row preview is taken.
+    // Grouping changes only the arrangement of the preview.
+    if (reportForm) {
+      search.closest('label')!.hidden = true;
+      count.hidden = true;
+      reset.textContent = 'Ungroup';
+      tools.classList.add('report-tools');
+      group.closest('label')!.prepend('Preview only · ');
+    }
     const filters: Filters = new Map();
     const query = () => search.value.trim().toLowerCase();
 
@@ -211,13 +222,17 @@
       anchor = button;
       active = key;
       panel.setAttribute('aria-label', 'Filter by ' + key);
-      const selected = filters.get(active);
+      const reportField = 'filter.' + cells[columns.indexOf(active)]?.dataset.key;
+      const existing = reportForm ? new FormData(reportForm).getAll(reportField) : [];
+      const selected = existing.length ? new Set(existing.map(String)) : filters.get(active);
       clear.disabled = !selected;
       panel.querySelector('strong')!.textContent = `Filter by ${active}`;
       find.value = '';
       edited = !!selected;
       options.replaceChildren();
-      items = choices(rows, query(), filters, active).map(([value, n]) => {
+      if (reportForm) panel.querySelector('strong')!.textContent = key + ' · values in preview';
+      const current = reportForm && selected ? new Map(filters).set(active, selected) : filters;
+      items = choices(rows, query(), current, active).map(([value, n]) => {
         const label = document.createElement('label');
         const input = document.createElement('input');
         input.type = 'checkbox';
@@ -274,14 +289,35 @@
       beginSelection();
       updateSelection();
     };
+    function applyReportColumn(values: string[]) {
+      if (!reportForm) return;
+      const field = 'filter.' + cells[columns.indexOf(active)].dataset.key;
+      for (const input of reportForm.querySelectorAll<HTMLInputElement>('input[type="hidden"]')) {
+        if (input.name === field) input.remove();
+      }
+      for (const value of values) {
+        const input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = field;
+        input.value = value;
+        reportForm.appendChild(input);
+      }
+      close();
+      reportForm.requestSubmit();
+    }
     apply.onclick = () => {
       const selected = selectedItems();
+      if (reportForm) {
+        if (!edited && !find.value.trim()) return close();
+        return applyReportColumn(selected.map(item => item.value));
+      }
       if (selected.length === items.length) filters.delete(active);
       else filters.set(active, new Set(selected.map(item => item.value)));
       close();
       render();
     };
     clear.onclick = () => {
+      if (reportForm) return applyReportColumn([]);
       filters.delete(active);
       close();
       render();
@@ -298,7 +334,7 @@
       search.value = group.value = '';
       filters.clear();
       render();
-      search.focus();
+      (reportForm ? group : search).focus();
     };
     updateCount(rows.length);
   }
@@ -428,6 +464,7 @@
     .search { flex-basis: 100%; max-width: none; }
     .picker, .group { flex: 1 1 8rem; min-width: 0; }
     .group select { flex: 1; min-width: 4.5rem; }
+    .report-tools .group { flex: 1 1 100%; flex-wrap: wrap; }
     .search input, [data-find] { font-size: 1rem; }
     [data-count] { margin-left: 0; margin-right: auto; }
     [data-column], .all, .options :global(label) { min-height: 2.75rem; }

@@ -1,11 +1,10 @@
 /**
- * Work-order repository. Creation from a request (the engineer's predefined-rate
- * assignment path) writes the work order, moves the request to ASSIGNED, audits,
- * and notifies the contractor, all atomically. Reads are role-aware. Every query
- * is scoped by org_id. Status is never changed here; that is the state machine.
+ * Request-based orders start as drafts. A second authorised user releases the
+ * order, marks the request assigned and notifies the contractor in one transaction.
  */
 import type { Client } from '@libsql/client/web';
 import type { StationPin } from '../stationPin';
+import { contractorReady, requestDraft, pendingArrival, type DraftInfo } from './workOrderQueues.ts';
 import { enqueue } from '../notify';
 import type { WoStatus } from '../workflow/workOrderState';
 
@@ -169,10 +168,12 @@ export async function assignWorkOrderDraft(
   workOrderId: string,
 ): Promise<CreateWorkOrderResult> {
   const rowResult = await db.execute({
-    sql: `SELECT wo.id, wo.wo_no, wo.created_by, wo.contractor_id, wo.status, sr.status AS request_status
+    sql: `SELECT wo.id, wo.wo_no, wo.created_by, wo.contractor_id, wo.status, sr.status AS request_status,
+                 (${contractorReady}) AS ready
             FROM work_orders wo
             JOIN service_requests sr ON sr.id = wo.request_id AND sr.org_id = wo.org_id
            WHERE wo.id = ? AND wo.request_id = ? AND wo.org_id = ? AND wo.deleted_at IS NULL
+             AND wo.source = 'REQUEST' AND sr.deleted_at IS NULL
            LIMIT 1`,
     args: [workOrderId, requestId, ctx.orgId],
   });
@@ -188,27 +189,18 @@ export async function assignWorkOrderDraft(
   if (!contractorId) {
     return { ok: false, code: 'invalid', message: 'Choose a contractor before assignment.' };
   }
-  const contractor = await db.execute({
-    sql: `SELECT 1 FROM contractors
-           WHERE id = ? AND org_id = ? AND status = 'ACTIVE' AND is_prequalified = 1
-             AND deleted_at IS NULL LIMIT 1`,
-    args: [contractorId, ctx.orgId],
-  });
-  if (!contractor.rows.length) {
-    return {
-      ok: false,
-      code: 'invalid',
-      message: 'The selected contractor is no longer eligible.',
-    };
+  if (!Number(row.ready)) {
+    return { ok: false, code: 'invalid', message: 'Check contractor eligibility and portal access before assignment.' };
   }
 
   const now = new Date().toISOString();
   const tx = await db.transaction('write');
   try {
     const assigned = await tx.execute({
-      sql: `UPDATE work_orders SET status = 'CONTRACTOR_NOTIFIED', updated_at = ?
-             WHERE id = ? AND org_id = ? AND status = 'CREATED' AND created_by <> ?`,
-      args: [now, workOrderId, ctx.orgId, ctx.userId],
+      sql: `UPDATE work_orders AS wo SET status = 'CONTRACTOR_NOTIFIED', updated_at = ?
+             WHERE id = ? AND org_id = ? AND created_by <> ? AND request_id = ? AND contractor_id = ?
+               AND deleted_at IS NULL AND ${requestDraft} AND ${contractorReady}`,
+      args: [now, workOrderId, ctx.orgId, ctx.userId, requestId, contractorId],
     });
     const moved = await tx.execute({
       sql: `UPDATE service_requests SET status = 'ASSIGNED', updated_at = ?
@@ -251,6 +243,8 @@ export async function assignWorkOrderDraft(
 // ---- reads ------------------------------------------------------------------
 
 export interface WorkOrderListRow {
+  draft?: DraftInfo;
+  arrivalPending: boolean;
   id: string;
   woNo: string;
   status: string;
@@ -285,8 +279,13 @@ export interface WorkOrderDetail extends WorkOrderListRow, StationPin {
   closedAt: string | null;
 }
 
-const LIST_SELECT = `
+const DRAFT_FIELDS = `CASE WHEN ${requestDraft} THEN wo.request_id END AS draft_request,
+  CASE WHEN ${requestDraft} THEN (${contractorReady}) END AS draft_ready`;
+
+const listSelect = (internal = false) => `
   SELECT wo.id, wo.wo_no, wo.status, wo.created_at,
+         (${pendingArrival}) AS arrival_pending,
+         ${internal ? 'wo.created_by, ' + DRAFT_FIELDS + ',' : ''}
          s.name AS station_name,
          c.name AS contractor_name,
          t.full_name AS technician_name
@@ -300,6 +299,14 @@ function mapListRow(row: Record<string, unknown>): WorkOrderListRow {
   return {
     id: String(row.id),
     woNo: String(row.wo_no),
+    arrivalPending: Number(row.arrival_pending) === 1,
+    draft: row.draft_request
+      ? {
+          requestId: String(row.draft_request),
+          createdBy: String(row.created_by),
+          ready: Number(row.draft_ready) === 1,
+        }
+      : undefined,
     status: String(row.status),
     stationName: String(row.station_name),
     contractorName: row.contractor_name == null ? null : String(row.contractor_name),
@@ -313,9 +320,10 @@ export async function listForEngineer(
   orgId: string,
   status?: string,
   station?: string,
+  reviewerId?: string,
 ): Promise<WorkOrderListRow[]> {
   const args: string[] = [orgId];
-  let sql = LIST_SELECT;
+  let sql = listSelect(true);
   if (status) {
     sql += ' AND wo.status = ?';
     args.push(status);
@@ -324,7 +332,11 @@ export async function listForEngineer(
     sql += ' AND wo.station_id = ?';
     args.push(station);
   }
-  sql += ' ORDER BY wo.created_at DESC LIMIT 200';
+  if (reviewerId) {
+    sql += ` AND ${requestDraft} AND wo.created_by <> ? AND ${contractorReady}`;
+    args.push(reviewerId);
+  }
+  sql += ' ORDER BY wo.created_at DESC' + (reviewerId ? '' : ' LIMIT 200');
   const res = await db.execute({ sql, args });
   return res.rows.map((r) => mapListRow(r as Record<string, unknown>));
 }
@@ -335,7 +347,7 @@ export async function listForContractor(
   userId: string,
 ): Promise<WorkOrderListRow[]> {
   const res = await db.execute({
-    sql: `${LIST_SELECT}
+    sql: `${listSelect()}
             AND wo.contractor_id IN (SELECT id FROM contractors WHERE org_id = ? AND portal_user_id = ?)
        ORDER BY (wo.status = 'CONTRACTOR_NOTIFIED') DESC, wo.created_at DESC LIMIT 200`,
     args: [orgId, orgId, userId],
@@ -349,7 +361,7 @@ export async function listForTechnician(
   userId: string,
 ): Promise<WorkOrderListRow[]> {
   const res = await db.execute({
-    sql: `${LIST_SELECT}
+    sql: `${listSelect()}
             AND wo.technician_id IN (SELECT id FROM technicians WHERE org_id = ? AND portal_user_id = ?)
        ORDER BY wo.created_at DESC LIMIT 200`,
     args: [orgId, orgId, userId],
@@ -366,13 +378,13 @@ export async function listForStationManager(
   pendingOnly = true,
 ): Promise<WorkOrderListRow[]> {
   const pending = pendingOnly
-    ? `AND wo.status IN ('TECH_ACCEPTED','WORK_DONE_PENDING_CONFIRM')`
+    ? `AND ((${pendingArrival}) OR wo.status = 'WORK_DONE_PENDING_CONFIRM')`
     : '';
   const res = await db.execute({
-    sql: `${LIST_SELECT}
+    sql: `${listSelect()}
             AND s.station_manager_id = ?
             ${pending}
-       ORDER BY wo.created_at DESC LIMIT 200`,
+       ORDER BY wo.created_at DESC ${pendingOnly ? '' : 'LIMIT 200'}`,
     args: [orgId, userId],
   });
   return res.rows.map((r) => mapListRow(r as Record<string, unknown>));
@@ -382,9 +394,12 @@ export async function getWorkOrderDetail(
   db: Pick<Client, 'execute'>,
   orgId: string,
   id: string,
+  internal = false,
 ): Promise<WorkOrderDetail | null> {
   const res = await db.execute({
     sql: `SELECT wo.id, wo.wo_no, wo.status, wo.created_at, wo.source, wo.assignment_basis,
+                 (${pendingArrival}) AS arrival_pending,
+                 ${internal ? DRAFT_FIELDS + ',' : ''}
                  wo.created_by, wo.station_id, wo.contractor_id, wo.technician_id, wo.sla_id,
                  wo.request_id, wo.contractor_accepted_at, wo.tech_assigned_at, wo.tech_accepted_at,
                  wo.onsite_at, wo.closed_at,
@@ -458,7 +473,7 @@ export async function getWorkOrderForActor(
   scope: WorkOrderReadScope,
   userId: string,
 ): Promise<WorkOrderDetail | null> {
-  const detail = await getWorkOrderDetail(db, orgId, id);
+  const detail = await getWorkOrderDetail(db, orgId, id, scope === 'org');
   if (!detail || scope === 'org') return detail;
   if (scope === 'station') return detail.stationManagerId === userId ? detail : null;
   if (scope === 'contractor') return detail.contractorPortalUserId === userId ? detail : null;

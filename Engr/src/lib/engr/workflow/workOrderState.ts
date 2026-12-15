@@ -206,9 +206,10 @@ function isAuthorised(spec: Spec, ctx: WorkflowCtx, wo: WoAuthzFields): boolean 
 /** The transitions the viewer may perform from the work order's current status. */
 export function availableActions(
   ctx: WorkflowCtx,
-  wo: WoAuthzFields & { status: WoStatus },
+  wo: WoAuthzFields & { status: WoStatus; arrivalPending: boolean },
 ): WoAction[] {
   return (Object.keys(TRANSITIONS) as WoAction[]).filter((action) => {
+    if (action === 'confirm_arrival' && !wo.arrivalPending) return false;
     const spec = TRANSITIONS[action];
     return spec.from.includes(wo.status) && isAuthorised(spec, ctx, wo);
   });
@@ -222,9 +223,9 @@ async function loadCore(db: Client, orgId: string, id: string): Promise<WoCore |
                  c.portal_user_id AS contractor_portal_user_id,
                  t.portal_user_id AS technician_portal_user_id
             FROM work_orders wo
-            JOIN stations s ON s.id = wo.station_id
-       LEFT JOIN contractors c ON c.id = wo.contractor_id
-       LEFT JOIN technicians t ON t.id = wo.technician_id
+            JOIN stations s ON s.id = wo.station_id AND s.org_id = wo.org_id
+       LEFT JOIN contractors c ON c.id = wo.contractor_id AND c.org_id = wo.org_id
+       LEFT JOIN technicians t ON t.id = wo.technician_id AND t.org_id = wo.org_id
            WHERE wo.id = ? AND wo.org_id = ? AND wo.deleted_at IS NULL
            LIMIT 1`,
     args: [id, orgId],
@@ -270,7 +271,8 @@ export async function applyTransition(
     return {
       ok: false,
       code: 'conflict',
-      message: `This action is not available while the work order is ${core.status}.`,
+      message: action === 'confirm_arrival' ? 'There is no pending arrival to confirm.' :
+        `This action is not available while the work order is ${core.status}.`,
     };
   }
   if (action === 'assign_technician' && !payload.technicianId) {

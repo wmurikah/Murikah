@@ -6,6 +6,7 @@ export const prerender = false;
  * actions are independently gated by workorder.create and workorder.assign.
  */
 import type { APIRoute } from 'astro';
+import { mayReviewAssignment } from '@engr/repos/workOrderQueues';
 import { requireFreshMfa } from '@engr/auth/sensitiveAction';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
@@ -24,7 +25,7 @@ export const POST: APIRoute = async ({ request, locals, params }) => {
   const body = await readBody(request);
   const workOrderId = str(body.work_order_id).trim();
   const requiredPermission = workOrderId ? 'workorder.assign' : 'workorder.create';
-  if (!engr.perms.includes(requiredPermission)) {
+  if (!engr.perms.includes(requiredPermission) || (workOrderId && !mayReviewAssignment(engr))) {
     return wantsJson(request)
       ? jsonResponse({ error: 'forbidden' }, 403)
       : redirectResponse(request, back, 'error=forbidden');
