@@ -363,6 +363,75 @@ export function parseReportDates(
   return { from: from || '0000-01-01', until: next?.toISOString().slice(0, 10) || '9999-12-31' };
 }
 
+export const EXPORT_LIMIT = 500;
+export const PREVIEW_LIMIT = 50;
+
+export function reportFilters(report: ReportDefinition, params: URLSearchParams) {
+  const q = (params.get('q') ?? '').trim();
+  const filters = new Map<string, string[]>();
+  for (const [name, value] of params) {
+    if (!name.startsWith('filter.')) continue;
+    const key = name.slice(7);
+    if (!report.columns.some((column) => column.key === key)) return null;
+    const values = filters.get(key) ?? [];
+    values.push(value);
+    filters.set(key, values);
+  }
+  return { q, filters };
+}
+
+export async function reportResults(
+  db: Client,
+  orgId: string,
+  report: ReportDefinition,
+  dates: { from: string; until: string },
+  limit: number,
+  criteria: NonNullable<ReturnType<typeof reportFilters>>,
+) {
+  // Only the static catalogue supplies SQL identifiers. Filter the authorised
+  // projection before counting and limiting, including for hidden date columns.
+  const [alias] = report.dateExpression.split('.');
+  const source = report.sql.replace(
+    'SELECT ',
+    `SELECT ${report.dateExpression} AS _date, ${alias}.id AS _id, `,
+  );
+  const conditions: string[] = [];
+  const args: (string | number)[] = [orgId, dates.from, dates.until];
+  const search: string[] = [];
+  for (const column of report.columns) {
+    const field = `result."${column.key}"`;
+    const text = column.money
+      ? `rtrim(rtrim(printf('%.2f', ${field} / 100.0), '0'), '.')`
+      : `CAST(${field} AS TEXT)`;
+    const value = `COALESCE(NULLIF(trim(${text}), ''), 'Not set')`;
+    const selected = criteria.filters.get(column.key);
+    if (selected) {
+      conditions.push(`${value} IN (SELECT value FROM json_each(?))`);
+      args.push(JSON.stringify(selected));
+    }
+    search.push(`instr(lower(${value}), lower(?)) > 0`);
+  }
+  if (criteria.q) {
+    conditions.push(`(${search.join(' OR ')})`);
+    args.push(...search.map(() => criteria.q));
+  }
+  const result = await db.execute({
+    sql: `SELECT result.*, COUNT(*) OVER () AS _count
+            FROM (${source} AND ${report.dateExpression} >= ? AND ${report.dateExpression} < ?) result
+            ${conditions.length ? 'WHERE ' + conditions.join(' AND ') : ''}
+           ORDER BY _date DESC, _id DESC LIMIT ?`,
+    args: [...args, limit],
+  });
+  const rows = result.rows.map((row) =>
+    report.columns.map((col) => {
+      const value = row[col.key];
+      if (value == null) return '';
+      return col.money ? Number(value) / 100 : typeof value === 'number' ? value : String(value);
+    }),
+  );
+  return { rows, count: Number(result.rows[0]?._count ?? 0) };
+}
+
 export async function runReport(
   db: Client,
   orgId: string,
@@ -370,16 +439,5 @@ export async function runReport(
   dates: { from: string; until: string },
   limit: number,
 ): Promise<(string | number)[][]> {
-  const result = await db.execute({
-    sql: `${report.sql} AND ${report.dateExpression} >= ? AND ${report.dateExpression} < ?
-      ORDER BY ${report.dateExpression} DESC LIMIT ?`,
-    args: [orgId, dates.from, dates.until, limit],
-  });
-  return result.rows.map((row) =>
-    report.columns.map((col) => {
-      const value = row[col.key];
-      if (value == null) return '';
-      return col.money ? Number(value) / 100 : typeof value === 'number' ? value : String(value);
-    }),
-  );
+  return (await reportResults(db, orgId, report, dates, limit, { q: '', filters: new Map() })).rows;
 }

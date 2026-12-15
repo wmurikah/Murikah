@@ -8,6 +8,7 @@ export const prerender = false;
  * see it; actions gate on requests.accept, requests.reject and workorder.create
  * plus workorder.assign.
  */
+import { contractorReady, mayReviewAssignment } from '@engr/repos/workOrderQueues';
 import { stationMapUrl } from '@engr/stationPin';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getEngrEnv } from '@engr/env';
@@ -32,7 +33,7 @@ const allowed = can(Astro.locals, 'requests.view');
 const canAccept = can(Astro.locals, 'requests.accept');
 const canReject = can(Astro.locals, 'requests.reject');
 const canCreateWorkOrder = can(Astro.locals, 'workorder.create');
-const canAssign = can(Astro.locals, 'workorder.assign');
+const canAssign = mayReviewAssignment(engr);
 const canRfq = can(Astro.locals, 'rfq.create');
 const { id } = Astro.params;
 const errorCode = Astro.url.searchParams.get('error');
@@ -42,7 +43,7 @@ let status = '';
 let contractors: ContractorOption[] = [];
 let slas: SlaOption[] = [];
 let attachments: (RequestAttachment & { safeUrl: string | null })[] = [];
-let workOrder: { id: string; woNo: string; status: string; createdBy: string; portalReady: boolean } | null = null;
+let workOrder: { id: string; woNo: string; status: string; createdBy: string; source: string; contractor: string; portalReady: boolean } | null = null;
 const canManageRouting = can(Astro.locals, 'engineer_assignments.manage');
 
 if (allowed && id) {
@@ -64,19 +65,12 @@ if (allowed && id) {
       ]);
     }
     const woRes = await db.execute({
-      sql: `SELECT id, wo_no, status, created_by,
-               (SELECT COUNT(DISTINCT p.key) FROM contractors c
-                  JOIN users u ON u.id = c.portal_user_id AND u.org_id = c.org_id
-                  JOIN user_roles ur ON ur.user_id = u.id
-                  JOIN roles r ON r.id = ur.role_id AND (r.org_id IS NULL OR r.org_id = u.org_id)
-                  JOIN role_permissions rp ON rp.role_id = r.id
-                  JOIN permissions p ON p.id = rp.permission_id
-                 WHERE c.id = wo.contractor_id AND c.org_id = wo.org_id
-                   AND u.status = 'ACTIVE' AND u.deleted_at IS NULL
-                   AND p.key IN ('workorder.view', 'workorder.accept')) AS portal_grants
-               FROM work_orders wo
-             WHERE request_id = ? AND org_id = ? AND deleted_at IS NULL
-         ORDER BY created_at DESC LIMIT 1`,
+      sql: `SELECT wo.id, wo.wo_no, wo.status, wo.created_by, wo.source, c.name AS contractor,
+                   (${contractorReady}) AS portal_ready
+              FROM work_orders wo
+              LEFT JOIN contractors c ON c.id = wo.contractor_id AND c.org_id = wo.org_id
+             WHERE wo.request_id = ? AND wo.org_id = ? AND wo.deleted_at IS NULL
+          ORDER BY wo.created_at DESC LIMIT 1`,
       args: [id, engr.orgId],
     });
     const woRow = woRes.rows[0];
@@ -86,12 +80,15 @@ if (allowed && id) {
         woNo: String(woRow.wo_no),
         status: String(woRow.status),
         createdBy: String(woRow.created_by),
-        portalReady: Number(woRow.portal_grants) === 2,
+        source: String(woRow.source),
+        contractor: String(woRow.contractor ?? 'Unassigned'),
+        portalReady: Number(woRow.portal_ready) === 1,
       };
   }
 }
 if (allowed && !detail) Astro.response.status = 404;
 
+const pendingApproval = status === 'ACCEPTED' && workOrder?.status === 'CREATED' && workOrder.source === 'REQUEST';
 const errorMessage = errorCode
   ? 'That action could not be completed. Refresh and try again.'
   : null;
@@ -195,7 +192,7 @@ const errorMessage = errorCode
         {workOrder && (
           <p class="engr-notice">
             Work order <a href={`/workorders/${workOrder.id}`}>{workOrder.woNo}</a> has been created
-            for this request. Status: {workOrder.status}.
+            for this request. {pendingApproval ? 'Awaiting manager approval' : workOrder.status}.
           </p>
         )}
 
@@ -278,32 +275,28 @@ const errorMessage = errorCode
           </div>
         )}
 
-        {status === 'ACCEPTED' && workOrder?.status === 'CREATED' && canAssign && (
-          <div class="engr-panel">
-            <h2>Approve contractor assignment</h2>
+        {pendingApproval && workOrder && (canAssign || workOrder.createdBy === engr.userId) && (
+          <section class="engr-panel" id="review-assignment" tabindex="-1" aria-labelledby="assignment-title">
+            <h2 id="assignment-title">Review assignment</h2>
+            <p><strong>{workOrder.woNo}</strong> · {detail.stationName} · {workOrder.contractor}</p>
+            {workOrder.createdBy === engr.userId && (
+              <p>You prepared this draft. Another manager must approve it before the contractor is notified.</p>
+            )}
             {!workOrder.portalReady && (
-              <p class="engr-notice" role="alert">
-                This contractor cannot respond in the portal yet. Ask an administrator to link an active
-                account with permission to view and accept work orders in Contractors.
+              <p class="engr-error" role="alert">
+                Assignment blocked. Ask an administrator to check that the contractor is active,
+                pre-qualified and linked to an active account that can view and accept work orders.
               </p>
             )}
-            {workOrder.createdBy === engr.userId ? (
-              <p class="engr-empty">
-                A different manager must approve a work order prepared by this account.
-              </p>
-            ) : (
-              <form
-                method="post"
-                action={`/api/requests/${id}/assign-contractor`}
-                class="engr-actionbar"
-              >
+            {canAssign && workOrder.createdBy !== engr.userId && workOrder.portalReady && (
+              <form method="post" action={`/api/requests/${id}/assign-contractor`} class="engr-actionbar">
                 <input type="hidden" name="work_order_id" value={workOrder.id} />
                 <button type="submit" class="engr-btn engr-btn--primary">
                   Assign and notify contractor
                 </button>
               </form>
             )}
-          </div>
+          </section>
         )}
 
         {status === 'ACCEPTED' && canRfq && (

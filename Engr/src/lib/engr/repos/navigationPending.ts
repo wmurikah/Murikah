@@ -8,7 +8,8 @@
  * This is a read-only presentation layer; it never changes workflow state.
  */
 import type { Client } from '@libsql/client/web';
-import { actorDataScope } from '../auth/dataScope';
+import { actorDataScope } from '../auth/dataScope.ts';
+import { pendingArrival, requestDraft, mayReviewAssignment, contractorReady } from './workOrderQueues.ts';
 
 export type PendingNavKey =
   | 'requests'
@@ -70,8 +71,9 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
       add('workorders', "SELECT COUNT(*) AS n FROM work_orders wo JOIN contractors c ON c.id = wo.contractor_id AND c.org_id = wo.org_id WHERE wo.org_id = ? AND wo.deleted_at IS NULL AND c.portal_user_id = ? AND ((wo.status = 'CONTRACTOR_NOTIFIED' AND ? = 1) OR (wo.status = 'CONTRACTOR_ACCEPTED' AND ? = 1))", [orgId, userId, Number(has('workorder.accept')), Number(has('workorder.assign_technician'))]);
     else if (scope === 'technician' && has('workorder.execute'))
       add('workorders', "SELECT COUNT(*) AS n FROM work_orders wo JOIN technicians t ON t.id = wo.technician_id AND t.org_id = wo.org_id WHERE wo.org_id = ? AND wo.deleted_at IS NULL AND t.portal_user_id = ? AND (wo.status IN ('TECH_ASSIGNED', 'TECH_ONSITE', 'IN_PROGRESS') OR (wo.status = 'TECH_ACCEPTED' AND ? = 1 AND NOT EXISTS (SELECT 1 FROM job_safety_analyses j WHERE j.org_id = wo.org_id AND j.work_order_id = wo.id AND j.arrival_requested_at IS NOT NULL)))", [orgId, userId, Number(has('jsa.submit'))]);
-    else if (scope === 'org' && has('workorder.assign'))
-      add('workorders', "SELECT COUNT(*) AS n FROM work_orders wo WHERE wo.org_id = ? AND wo.deleted_at IS NULL AND wo.status = 'CREATED' AND wo.source = 'REQUEST' AND wo.created_by <> ?", [orgId, userId]);
+    else if (mayReviewAssignment(actor))
+      add('workorders', `SELECT COUNT(*) AS n FROM work_orders wo WHERE wo.org_id = ? AND wo.deleted_at IS NULL
+        AND ${requestDraft} AND wo.created_by <> ? AND ${contractorReady}`, [orgId, userId]);
   }
 
   if (scope === 'contractor' && has('quotes.view') && has('quotes.submit'))
@@ -123,7 +125,7 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
   }
 
   if (scope === 'station' && has('workorder.view') && (has('arrival.confirm') || has('jobcard.confirm')))
-    add('stationConfirmations', "SELECT COUNT(*) AS n FROM work_orders wo JOIN stations s ON s.id = wo.station_id AND s.org_id = wo.org_id WHERE wo.org_id = ? AND wo.deleted_at IS NULL AND s.station_manager_id = ? AND ((wo.status = 'TECH_ACCEPTED' AND ? = 1) OR (wo.status = 'WORK_DONE_PENDING_CONFIRM' AND ? = 1))", [orgId, userId, Number(has('arrival.confirm')), Number(has('jobcard.confirm'))]);
+    add('stationConfirmations', `SELECT COUNT(*) AS n FROM work_orders wo JOIN stations s ON s.id = wo.station_id AND s.org_id = wo.org_id WHERE wo.org_id = ? AND wo.deleted_at IS NULL AND s.station_manager_id = ? AND ((${pendingArrival} AND ? = 1) OR (wo.status = 'WORK_DONE_PENDING_CONFIRM' AND ? = 1))`, [orgId, userId, Number(has('arrival.confirm')), Number(has('jobcard.confirm'))]);
 
   if (scope === 'org' && has('rfq.award'))
     add('procurementApprovals', "SELECT COUNT(*) AS n FROM rfqs rq WHERE rq.org_id = ? AND rq.status = 'SENT_TO_PROCUREMENT' AND (rq.created_by <> ? OR ? = 1)", [orgId, userId, Number(actor.roles.includes('OWNER') || actor.roles.includes('ADMIN'))]);

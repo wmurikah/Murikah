@@ -14,6 +14,7 @@ import type { RateItemOption, JobCardRecord, SpareRow } from '@engr/repos/jobCar
 import type { JsaRecord } from '@engr/repos/jsa';
 import type { ArrivalRecord } from '@engr/repos/arrivals';
 import ContractorDecision from './ContractorDecision.astro';
+import { assignmentReview } from '@engr/repos/workOrderQueues';
 import { stationMapUrl } from '@engr/stationPin';
 import { getDb } from '@engr/db';
 import { getEngrEnv } from '@engr/env';
@@ -46,13 +47,19 @@ const {
 const has = (action: WoAction) => actions.includes(action);
 const api = `/api/workorders/${wo.id}`;
 const actor = Astro.locals.engr!;
+const review = assignmentReview(actor, wo.draft);
+const waitingForTechnician = wo.status === 'TECH_ACCEPTED' && !wo.arrivalPending &&
+  actor.perms.includes('arrival.confirm') &&
+  (actor.userId === wo.stationManagerId || actor.perms.includes('workorder.close'));
 const canUpload = canUploadJobCard(wo, actor);
 const jobCardFiles = actor.perms.includes('jobcard.view')
   ? await listJobCardFiles(await getDb(getEngrEnv(), Astro.locals), actor.orgId, wo.id)
   : [];
 const pin = stationMapUrl(wo);
 const spareRows = [1, 2, 3, 4, 5, 6];
-const errorMessage = errorCode
+const errorMessage = errorCode === 'arrival_unavailable'
+  ? 'There is no pending arrival to confirm. The technician may still need to request it, or it has already been handled.'
+  : errorCode
   ? errorCode === 'attachment'
     ? 'Choose a PDF, JPEG, PNG or WebP job card up to 2 MB.'
     : errorCode === 'conflict'
@@ -78,6 +85,18 @@ const errorMessage = errorCode
 {wo.scope && <p><strong>{wo.scope}</strong> {wo.equipment}</p>}
 {wo.breakdown && <p>{wo.breakdown}</p>}
 
+{review && (
+  <section class="engr-panel">
+    <h2>Awaiting manager approval</h2>
+    {review.creator && <p>You prepared this draft. Another manager must approve it before the contractor is notified.</p>}
+    {review.blocked && <p class="engr-error">Assignment blocked. Ask an administrator to check contractor eligibility and portal access.</p>}
+    {review.href && <div class="engr-actionbar"><a class="engr-btn engr-btn--primary" href={review.href}>Review assignment</a></div>}
+  </section>
+)}
+{waitingForTechnician && (
+  <p class="engr-panel">Waiting for the technician to submit the safety analysis and request arrival confirmation.</p>
+)}
+
 {has('contractor_accept') && has('contractor_reject') && (
   <div class="engr-panel">
     <h2>Contractor decision</h2>
@@ -86,7 +105,7 @@ const errorMessage = errorCode
 )}
 
 <p class="engr-meta">
-  <span>Status <strong>{wo.status}</strong></span>
+  {!review && <span>Status <strong>{wo.status}</strong></span>}
   <span>Location <strong>{wo.stationName}</strong></span>
   <span>Contractor <strong>{wo.contractorName ?? 'Unassigned'}</strong></span>
   <span>Technician <strong>{wo.technicianName ?? 'Unassigned'}</strong></span>
@@ -219,7 +238,7 @@ const errorMessage = errorCode
   has('submit_jsa_request_arrival') && (
     <div class="engr-panel">
       <h2>Safety analysis and arrival</h2>
-      {arrival && arrival.confirmationStatus === 'PENDING' ? (
+      {wo.arrivalPending ? (
         <p class="engr-notice">Arrival confirmation is pending with the location manager.</p>
       ) : (
         <form method="post" action={`${api}/jsa`} class="engr-form">
@@ -345,7 +364,7 @@ const errorMessage = errorCode
 }
 
 {
-  has('confirm_arrival') && (
+  has('confirm_arrival') && wo.arrivalPending && (
     <div class="engr-panel">
       <h2>Confirm arrival</h2>
       <p class="engr-lead">The technician has requested arrival confirmation at this location.</p>

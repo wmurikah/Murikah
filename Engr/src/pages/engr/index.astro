@@ -85,8 +85,8 @@ const spendByContractor = charts
       (
         <div class="engr-actionbar">
           {can(Astro.locals, 'reports.export') && (
-            <a href="/api/reports/export" class="engr-btn engr-btn--secondary">
-              Export work orders
+            <a href={canWorkOrders ? '/reports?report=work_orders' : canBills ? '/reports?report=bills' : '/reports'} class="engr-btn engr-btn--secondary">
+              Review and export reports
             </a>
           )}
           {can(Astro.locals, 'requests.create') && (

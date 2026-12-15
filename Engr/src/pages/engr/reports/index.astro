@@ -4,7 +4,14 @@ import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getDb } from '@engr/db';
 import { getEngrEnv } from '@engr/env';
 import { actorDataScope } from '@engr/auth/dataScope';
-import { visibleReports, parseReportDates, runReport } from '@engr/reports/catalog';
+import {
+  visibleReports,
+  parseReportDates,
+  reportFilters,
+  reportResults,
+  PREVIEW_LIMIT,
+  EXPORT_LIMIT,
+} from '@engr/reports/catalog';
 
 const engr = Astro.locals.engr;
 if (!engr) return Astro.redirect('/login');
@@ -15,14 +22,27 @@ const selected = reports.find((r) => r.id === requested) ?? reports[0];
 const from = Astro.url.searchParams.get('from') ?? '';
 const to = Astro.url.searchParams.get('to') ?? '';
 const dates = parseReportDates(from, to);
-let rows: (string | number)[][] = [];
-if (selected && dates) {
-  const db = await getDb(getEngrEnv(), Astro.locals);
-  rows = await runReport(db, engr.orgId, selected, dates, 50);
+const criteria = selected ? reportFilters(selected, Astro.url.searchParams) : null;
+const q = criteria?.q ?? '';
+const params = new URLSearchParams({ report: selected?.id ?? '', from, to, q });
+const filters = Array.from(criteria?.filters ?? []);
+for (const [key, values] of filters) {
+  for (const value of values) params.append('filter.' + key, value);
 }
-const exportBase = selected
-  ? `/api/reports/export?report=${selected.id}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
-  : '';
+const { rows, count } =
+  selected && dates && criteria
+    ? await reportResults(
+        await getDb(getEngrEnv(), Astro.locals),
+        engr.orgId,
+        selected,
+        dates,
+        PREVIEW_LIMIT,
+        criteria,
+      )
+    : { rows: [], count: 0 };
+const exportBase = `/api/reports/export?${params}`;
+const canExport = engr.perms.includes('reports.export');
+const clearUrl = `/reports?${new URLSearchParams({ report: selected?.id ?? '', from, to })}`;
 ---
 
 <EngrLayout title="Reports">
@@ -30,8 +50,8 @@ const exportBase = selected
     <div>
       <h1>Reports</h1>
       <p class="engr-lead">
-        Choose a report and date range, review the first 50 records, then export up to 500 records.
-        Narrow the dates for larger reports.
+        Search all matching records. The preview shows the first {PREVIEW_LIMIT}. Exports include up
+        to {EXPORT_LIMIT} records.
       </p>
     </div>
   </div>
@@ -43,7 +63,12 @@ const exportBase = selected
     ) : (
       <>
         <section class="engr-panel">
-          <form method="get" action="/reports" class="engr-formgrid engr-formgrid--two">
+          <form
+            method="get"
+            action="/reports"
+            id="report-filters"
+            class="engr-formgrid engr-formgrid--two"
+          >
             <div class="engr-field">
               <>
                 <label for="report">Report</label>
@@ -68,50 +93,103 @@ const exportBase = selected
                 <input type="date" id="to" name="to" class="engr-input" value={to} />
               </>
             </div>
+            <div class="engr-field">
+              <label for="q">Search preview and exports</label>
+              <input
+                class="engr-input"
+                id="q"
+                name="q"
+                type="search"
+                value={q}
+                placeholder="Location, reference or other value"
+              />
+            </div>
+            {filters.map(([key, values]) =>
+              values.map((value) => <input type="hidden" name={`filter.${key}`} value={value} />),
+            )}
             <div class="engr-actionbar engr-formgrid__full">
               <button type="submit" class="engr-btn engr-btn--primary">
-                Show report
+                Apply filters
               </button>
+              <a href={clearUrl}>Clear search and columns</a>
             </div>
           </form>
         </section>
         {!dates && (
           <p class="engr-error">
-            Choose valid dates; the end date must be on or after the start date.
+            Choose valid dates. The end date must be on or after the start date.
           </p>
         )}
-        {selected && dates && (
+        {!criteria && (
+          <p class="engr-error" role="alert">
+            A column filter is unavailable for this report. <a href={clearUrl}>Clear filters</a>
+          </p>
+        )}
+        {selected && dates && criteria && (
           <section class="engr-panel" style="margin-top:1rem">
             <h2>{selected.title}</h2>
             <p>{selected.description}</p>
-            {engr.perms.includes('reports.export') && (
+            <p role="status">
+              <strong>
+                {count} matching {count === 1 ? 'record' : 'records'}
+              </strong>{' '}
+              · Showing {rows.length} in the preview.
+              {canExport &&
+                count > 0 &&
+                EXPORT_LIMIT >= count &&
+                ` Exports include all ${count} matches (limit ${EXPORT_LIMIT}).`}
+            </p>
+            {(q || filters.length > 0) && (
               <div class="engr-actionbar">
-                <a href={`${exportBase}&format=xlsx`} class="engr-btn engr-btn--secondary">
+                {q && <span>Search “{q}”</span>}
+                {filters.map(([key, values]) => {
+                  const reduced = new URLSearchParams(params);
+                  reduced.delete('filter.' + key);
+                  return (
+                    <a href={`/reports?${reduced}`}>
+                      {selected.columns.find((c) => c.key === key)?.label} · {values.join(', ')} ×
+                    </a>
+                  );
+                })}
+              </div>
+            )}
+            {count > EXPORT_LIMIT && canExport && (
+              <p class="engr-error" role="alert">
+                Export limit exceeded. Narrow the dates or filters to {EXPORT_LIMIT} records or
+                fewer.
+              </p>
+            )}
+            <p id="apply-reminder" class="engr-notice" hidden>
+              Apply your changes to refresh the preview and exports.
+            </p>
+            {canExport && count > 0 && EXPORT_LIMIT >= count && (
+              <div class="engr-actionbar" id="report-downloads">
+                <a download href={`${exportBase}&format=xlsx`} class="engr-btn engr-btn--secondary">
                   Excel
                 </a>
-                <a href={`${exportBase}&format=docx`} class="engr-btn engr-btn--secondary">
+                <a download href={`${exportBase}&format=docx`} class="engr-btn engr-btn--secondary">
                   Word
                 </a>
-                <a href={`${exportBase}&format=pdf`} class="engr-btn engr-btn--secondary">
+                <a download href={`${exportBase}&format=pdf`} class="engr-btn engr-btn--secondary">
                   PDF
                 </a>
-                <a href={`${exportBase}&format=svg`} class="engr-btn engr-btn--secondary">
-                  Image (SVG)
+                <a download href={`${exportBase}&format=svg`} class="engr-btn engr-btn--secondary">
+                  Summary chart (SVG)
                 </a>
-                <a href={`${exportBase}&format=csv`} class="engr-btn engr-btn--secondary">
+                <a download href={`${exportBase}&format=csv`} class="engr-btn engr-btn--secondary">
                   CSV
                 </a>
               </div>
             )}
             {rows.length === 0 ? (
-              <p class="engr-empty">No records match this date range.</p>
+              <p class="engr-empty">No records match these filters.</p>
             ) : (
               <div class="engr-tablewrap">
-                <table class="engr-table">
+                <table class="engr-table" data-report aria-label="Report preview">
                   <thead>
                     <tr>
                       {selected.columns.map((c) => (
-                        <th>{c.label}</th>
+                        <th data-key={c.key}>{c.label}</th>
                       ))}
                     </tr>
                   </thead>
@@ -119,7 +197,7 @@ const exportBase = selected
                     {rows.map((row) => (
                       <tr>
                         {row.map((value) => (
-                          <td>{value}</td>
+                          <td data-filter-value={String(value).trim() || 'Not set'}>{value}</td>
                         ))}
                       </tr>
                     ))}
@@ -133,3 +211,40 @@ const exportBase = selected
     )
   }
 </EngrLayout>
+
+<script>
+  document.addEventListener('astro:page-load', () => {
+    const form = document.querySelector<HTMLFormElement>('#report-filters');
+    if (!form) return;
+    const original = new FormData(form).get('report');
+    form.oninput = () => {
+      const switched = new FormData(form).get('report') !== original;
+      form
+        .querySelectorAll<HTMLInputElement>('input[type="hidden"]')
+        .forEach((input) => (input.disabled = switched));
+      document.querySelector('#report-downloads')?.setAttribute('hidden', '');
+      document.querySelector('#apply-reminder')?.removeAttribute('hidden');
+      document
+        .querySelectorAll('[data-report], .engr-list-tools')
+        .forEach((el) => el.setAttribute('inert', ''));
+    };
+  });
+</script>
+<style>
+  #report-downloads[hidden],
+  #apply-reminder[hidden] {
+    display: none;
+  }
+  .engr-panel,
+  .engr-formgrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  @media (min-width: 48rem) {
+    .engr-formgrid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  .engr-formgrid > * {
+    min-width: 0;
+  }
+</style>

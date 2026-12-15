@@ -15,6 +15,7 @@ import {
   type WorkOrderListRow,
 } from '@engr/repos/workOrders';
 import { can } from '@engr/auth/rbac';
+import { mayReviewAssignment } from '@engr/repos/workOrderQueues';
 import { actorDataScope } from '@engr/auth/dataScope';
 
 const engr = Astro.locals.engr;
@@ -23,6 +24,8 @@ if (!engr) return Astro.redirect('/login');
 const allowed = can(Astro.locals, 'workorder.view');
 const canConfirm = allowed && actorDataScope(engr.roles) === 'station' &&
   (can(Astro.locals, 'arrival.confirm') || can(Astro.locals, 'jobcard.confirm'));
+const canReview = allowed && mayReviewAssignment(engr);
+const approvals = canReview && Astro.url.searchParams.get('queue') === 'assignments';
 const status = Astro.url.searchParams.get('status') ?? undefined;
 const station = Astro.url.searchParams.get('station') ?? undefined;
 const filtered = Boolean(status || station);
@@ -41,7 +44,7 @@ if (allowed) {
   } else if (dataScope === 'technician') {
     rows = await listForTechnician(db, engr.orgId, engr.userId);
   } else {
-    rows = await listForEngineer(db, engr.orgId, status, station);
+    rows = await listForEngineer(db, engr.orgId, status, station, approvals ? engr.userId : undefined);
   }
 }
 ---
@@ -50,8 +53,10 @@ if (allowed) {
   <div class="engr-page-head">
     <div>
       <h1>Work orders</h1>
-      <p class="engr-lead">All work orders across your organisation.</p>
+      <p class="engr-lead">{approvals ? 'Request drafts ready for your approval.' : 'Work orders you can access.'}</p>
     </div>
+    {canReview && !approvals && <ActionQueueLink href="/workorders?queue=assignments" label="Awaiting manager approval" countKeys={['workorders']} />}
+    {approvals && <a class="engr-btn engr-btn--secondary" href="/workorders">All work orders</a>}
     {canConfirm && <ActionQueueLink href="/station/confirmations" label="Station confirmations" countKeys={['stationConfirmations']} />}
   </div>
 
@@ -75,6 +80,7 @@ if (allowed) {
     ) : (
       <WorkOrderList
         rows={rows}
+        stationArrivals={canConfirm && can(Astro.locals, 'arrival.confirm')}
         canDecide={actorDataScope(engr.roles) === 'contractor' && can(Astro.locals, 'workorder.accept')}
         basePath="/workorders"
         emptyText="No work orders match this filter."

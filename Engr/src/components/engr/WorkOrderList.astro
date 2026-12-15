@@ -2,19 +2,23 @@
 /** A compact table of work orders, each linking to its detail under basePath. */
 import ContractorDecision from './ContractorDecision.astro';
 import type { WorkOrderListRow } from '@engr/repos/workOrders';
+import { assignmentReview } from '@engr/repos/workOrderQueues';
 import { shortDate } from '@engr/format';
 interface Props {
   rows: WorkOrderListRow[];
   basePath: string;
   emptyText: string;
   canDecide?: boolean;
+  stationArrivals?: boolean;
 }
-const { rows, basePath, emptyText, canDecide = false } = Astro.props;
+const { rows, basePath, emptyText, canDecide = false, stationArrivals = false } = Astro.props;
 ---
 
 {
   canDecide && Astro.url.searchParams.has('error') && (
-    <p class="engr-error" role="alert">The decision could not be saved. Check the latest status and try again.</p>
+    <p class="engr-error" role="alert">
+      The decision could not be saved. Check the latest status and try again.
+    </p>
   )
 }
 {
@@ -40,21 +44,40 @@ const { rows, basePath, emptyText, canDecide = false } = Astro.props;
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => (
-            <tr>
-              <td data-filter-value={r.woNo}>
-                <a href={`${basePath}/${r.id}`}>{r.woNo}</a>
-                {canDecide && r.status === 'CONTRACTOR_NOTIFIED' && <ContractorDecision id={r.id} woNo={r.woNo} />}
-              </td>
-              <td>{r.stationName}</td>
-              <td class="engr-col-mid">{r.contractorName ?? 'Unassigned'}</td>
-              <td class="engr-col-mid">{r.technicianName ?? 'Unassigned'}</td>
-              <td class="engr-col-lo engr-num">{shortDate(r.createdAt)}</td>
-              <td>
-                <span class="engr-status">{r.status}</span>
-              </td>
-            </tr>
-          ))}
+          {rows.map((r) => {
+            const review = assignmentReview(Astro.locals.engr!, r.draft);
+            const label = review
+              ? 'Awaiting manager approval'
+              : stationArrivals && r.status === 'TECH_ACCEPTED'
+                ? r.arrivalPending
+                  ? 'Arrival to confirm'
+                  : 'Waiting for technician'
+                : r.status;
+            return (
+              <tr>
+                <td data-filter-value={r.woNo}>
+                  <a href={`${basePath}/${r.id}`}>{r.woNo}</a>
+                  {review?.href && (
+                    <div>
+                      <a href={review.href}>Review assignment</a>
+                    </div>
+                  )}
+                  {review?.creator && <div>Another manager must approve.</div>}
+                  {review?.blocked && <div>Contractor setup blocked</div>}
+                  {canDecide && r.status === 'CONTRACTOR_NOTIFIED' && (
+                    <ContractorDecision id={r.id} woNo={r.woNo} />
+                  )}
+                </td>
+                <td>{r.stationName}</td>
+                <td class="engr-col-mid">{r.contractorName ?? 'Unassigned'}</td>
+                <td class="engr-col-mid">{r.technicianName ?? 'Unassigned'}</td>
+                <td class="engr-col-lo engr-num">{shortDate(r.createdAt)}</td>
+                <td>
+                  <span class="engr-status">{label}</span>
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
