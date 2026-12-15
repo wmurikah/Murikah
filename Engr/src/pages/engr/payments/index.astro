@@ -5,8 +5,8 @@ export const prerender = false;
  * Payments, for the financial controller. Bills that reached
  * APPROVED_READY_FOR_PAYMENT are listed with their outstanding balance and a
  * record-payment form; partial settlement is supported. Recent payments can be
- * reversed, which reopens a bill that no longer covers its total. Recording and
- * reversing gate on payment.record; viewing gates on payment.view. The
+ * reversed, which reopens a bill that no longer covers its total. Reversals
+ * require payment.reverse and a separate review step. The
  * approver-versus-payer switch is enforced server-side.
  */
 import EngrLayout from '@/layouts/EngrLayout.astro';
@@ -231,11 +231,13 @@ const outstanding = (b: ReadyBillRow) => b.totalMinor - b.paidMinor;
                       {canReverse && (
                         <td>
                           {p.status !== 'REVERSED' && (
-                            <form method="post" action={`/api/payments/${p.id}/reverse`}>
-                              <button type="submit" class="engr-btn engr-btn--ghost">
-                                Reverse
-                              </button>
-                            </form>
+                            <a
+                              class="engr-btn engr-btn--ghost"
+                              href={`/payments/${p.id}/reverse`}
+                              aria-label={`Review reversal of ${formatMoneyMinor(p.amountMinor, p.currency)} for ${p.billNo}`}
+                            >
+                              Review reversal
+                            </a>
                           )}
                         </td>
                       )}

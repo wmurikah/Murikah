@@ -278,7 +278,7 @@ async function loadMutationRoute(path: string): Promise<(context: object) => Pro
       'export const approveLpo = async () => { globalThis.__securityWrites++; return { ok: true }; };',
     ),
     '@engr/repos/payments': stub(
-      'export const reversePayment = async () => { globalThis.__securityWrites++; return { ok: true }; };',
+      'export const getReversalReview = async () => null; export const reversePayment = async () => { globalThis.__securityWrites++; return { ok: true }; };',
     ),
     '@engr/workflow/rfqAward': stub(
       "export const awardRfq = async () => { globalThis.__securityWrites++; return { ok: true, outcome: 'sent_to_procurement' }; };",
@@ -305,6 +305,7 @@ async function loadMutationRoute(path: string): Promise<(context: object) => Pro
       export const wantsJson = (request) => request.headers.get('accept')?.includes('application/json');
       export const redirectResponse = () => new Response(null, { status: 303, headers: { location: '/' } });
       export const readBody = async (request) => request.json();
+      export const statusForCode = () => 422;
       export const str = (value) => String(value ?? '');
     `),
   };
@@ -344,7 +345,15 @@ test('approval, award and reversal endpoints block writes until an enrolled user
         headers: { accept: 'application/json', 'content-type': 'application/json' },
         body: JSON.stringify({ quote_id: 'quote-1', intent: 'award' }),
       });
-    const actor = { orgId: 'org-1', userId: 'user-1', perms: [entry.permission], roles: [] };
+    const actor = {
+      orgId: 'org-1',
+      userId: 'user-1',
+      perms:
+        entry.permission === 'payment.reverse'
+          ? [entry.permission, 'payment.view']
+          : [entry.permission],
+      roles: [],
+    };
     const now = Math.floor(Date.now() / 1000);
     globalState.__securityWrites = 0;
     const unenrolled = await POST({

@@ -715,11 +715,20 @@
 }
 .engr-btn--ghost {
   background: transparent;
-  color: var(--color-porcelain);
-  border-color: rgba(248, 244, 234, 0.28);
+  color: var(--engr-navy-2);
+  border-color: var(--engr-muted);
 }
 .engr-btn--ghost:hover {
+  background: var(--engr-stone);
+  border-color: currentColor;
+}
+.engr-sidebar .engr-btn--ghost {
+  color: var(--color-porcelain);
+  border-color: rgba(248, 244, 234, 0.55);
+}
+.engr-sidebar .engr-btn--ghost:hover {
   background: rgba(248, 244, 234, 0.1);
+  border-color: currentColor;
 }
 .engr-btn--secondary {
   background: var(--color-porcelain);
@@ -857,7 +866,7 @@ a.engr-card:focus-visible {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: var(--engr-tracking);
-  color: var(--engr-muted);
+  color: var(--engr-navy-2);
   background: var(--engr-stone);
 }
 .engr-table td.engr-wrap {

@@ -1,0 +1,146 @@
+---
+export const prerender = false;
+
+import EngrLayout from '@/layouts/EngrLayout.astro';
+import { getEngrEnv } from '@engr/env';
+import { getDb } from '@engr/db';
+import { can } from '@engr/auth/rbac';
+import { sensitiveActionDecision } from '@engr/auth/sensitiveAction';
+import { getReversalReview } from '@engr/repos/payments';
+import { formatMoneyMinor, shortDate } from '@engr/format';
+
+const engr = Astro.locals.engr;
+if (!engr) return Astro.redirect('/login');
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+const id = Astro.params.id!;
+const allowed =
+  can(Astro.locals, 'payment.reverse') &&
+  (can(Astro.locals, 'payment.view') || can(Astro.locals, 'payment.record'));
+if (allowed) {
+  const mfa = sensitiveActionDecision(Astro.locals, Math.floor(Date.now() / 1000));
+  if (mfa === 'enroll') return Astro.redirect('/mfa/enroll');
+  if (mfa === 'challenge') {
+    return Astro.redirect(`/mfa/challenge?next=${encodeURIComponent(`/payments/${id}/reverse`)}`);
+  }
+}
+const review = allowed
+  ? await getReversalReview(await getDb(getEngrEnv(), Astro.locals), engr.orgId, id)
+  : null;
+if (!allowed) Astro.response.status = 403;
+else if (!review) Astro.response.status = 404;
+const errorCode = Astro.url.searchParams.get('error');
+---
+
+<EngrLayout title="Review payment reversal">
+  <div class="engr-page-head">
+    <h1>Review payment reversal</h1>
+  </div>
+  {
+    !review || review.status === 'REVERSED' ? (
+      <section class="engr-panel">
+        <p role="alert">
+          {!allowed
+            ? 'You do not have permission to reverse payments.'
+            : !review
+              ? 'This payment could not be found.'
+              : 'This payment has already been reversed.'}
+        </p>
+        <a href="/payments#recent-payments">Back to payments</a>
+      </section>
+    ) : (
+      <section class="engr-panel reversal" aria-labelledby="payment">
+        <h2 id="payment">
+          {review.billNo} · {review.contractorName}
+        </h2>
+        {errorCode === 'conflict' && (
+          <p class="engr-error" role="alert">
+            The bill or payment changed. No reversal was made. Check the latest details below.
+          </p>
+        )}
+        {errorCode === 'invalid' && (
+          <p class="engr-error" role="alert">
+            No reversal was made. Enter a reason of up to 500 characters and confirm the amount.
+          </p>
+        )}
+        <dl class="engr-detail">
+          <dt>Payment reference</dt>
+          <dd>{review.reference || 'No reference recorded'}</dd>
+          <dt>Method</dt>
+          <dd>{review.method || 'Not recorded'}</dd>
+          <dt>Paid on</dt>
+          <dd>{shortDate(review.paidAt) || 'Not recorded'}</dd>
+          <dt>Payment amount</dt>
+          <dd>
+            <strong>{formatMoneyMinor(review.amountMinor, review.currency)}</strong>
+          </dd>
+          <dt>Outstanding now</dt>
+          <dd>{formatMoneyMinor(review.outstandingMinor, review.currency)}</dd>
+          <dt>Outstanding after reversal</dt>
+          <dd>
+            <strong>{formatMoneyMinor(review.resultingMinor, review.currency)}</strong>
+          </dd>
+        </dl>
+        <p class="effect">
+          {review.reopens
+            ? 'This will reopen the bill for payment.'
+            : 'The bill will keep its current status.'}{' '}
+          This changes the payment record only. No funds will move.
+        </p>
+        <form class="engr-form" method="post" action={`/api/payments/${review.paymentId}/reverse`}>
+          <input type="hidden" name="reviewKey" value={review.reviewKey} />
+          <div class="engr-field">
+            <label for="reason">Reason for reversal</label>
+            <span id="reason-hint">Required for the audit log. Maximum 500 characters.</span>
+            <textarea
+              id="reason"
+              aria-describedby="reason-hint"
+              class="engr-textarea"
+              name="reason"
+              maxlength="500"
+              required
+            />
+          </div>
+          <div class="engr-actionbar">
+            <a class="engr-btn engr-btn--ghost" href="/payments#recent-payments">
+              Keep payment
+            </a>
+            <button type="submit" name="confirm" value={review.paymentId} class="engr-btn confirm">
+              Reverse {formatMoneyMinor(review.amountMinor, review.currency)}
+            </button>
+          </div>
+        </form>
+      </section>
+    )
+  }
+</EngrLayout>
+
+<style>
+  .reversal {
+    max-width: 40rem;
+    overflow-wrap: anywhere;
+  }
+  .effect {
+    margin: 0;
+    padding: var(--engr-s3);
+    background: var(--engr-gold-wash);
+    border-inline-start: 3px solid var(--engr-gold-deep);
+  }
+  @media (max-width: 39.99rem) {
+    .reversal .engr-detail {
+      row-gap: var(--engr-s1);
+    }
+    .reversal dd + dt {
+      margin-top: var(--engr-s2);
+    }
+  }
+  .reversal .engr-btn {
+    min-height: 2.75rem;
+  }
+  .confirm {
+    background: #a51d19;
+    color: var(--engr-surface);
+  }
+  .confirm:hover {
+    background: #7d1512;
+  }
+</style>
