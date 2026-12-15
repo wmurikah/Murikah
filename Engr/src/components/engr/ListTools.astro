@@ -1,0 +1,435 @@
+<template id="engr-list-tools">
+  <div class="engr-list-tools">
+    <div class="tools">
+      <label class="search">
+        <span class="engr-vh">Search list</span>
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" />
+        </svg>
+        <input type="search" class="engr-input" placeholder="Search list…" data-search />
+      </label>
+      <select class="engr-select picker" data-picker aria-label="Filter by column">
+        <option value="">Filter by…</option>
+      </select>
+      <label class="group">
+        Group by
+        <select class="engr-select" data-group>
+          <option value="">None</option>
+        </select>
+      </label>
+      <span data-count role="status"></span>
+      <button type="button" class="reset" data-reset disabled>Clear all</button>
+    </div>
+    <div class="chips" data-chips></div>
+
+    <p class="engr-empty" data-empty hidden>No matches. Try another search or clear the filters.</p>
+    <button type="button" data-column aria-expanded="false" aria-haspopup="dialog">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+        stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+        <path d="M2 3h12L9.5 8.5v4l-3 1v-5Z" />
+      </svg>
+    </button>
+    <div class="filter-panel" popover="auto" role="dialog">
+      <div class="line">
+        <strong></strong>
+        <button type="button" class="reset" data-clear>Clear filter</button>
+      </div>
+      <input class="engr-input" type="search" data-find aria-label="Search filter values" placeholder="Search values…" />
+      <label class="all"><input type="checkbox" data-all /> Select all <span data-total></span></label>
+      <div class="options" data-options></div>
+      <div class="line actions">
+        <button class="engr-btn engr-btn--secondary" type="button" data-cancel>Cancel</button>
+        <button class="engr-btn engr-btn--primary" type="button" data-apply>Apply</button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script>
+  import { choices, groupRows, matches, type Column, type Filters } from '@engr/listFilters';
+
+  // Read only the records and fields already authorised and rendered for this view.
+  function enhanceList(list: HTMLElement, index: number) {
+    if (list.dataset.enhanced) return;
+    const table = list instanceof HTMLTableElement ? list : null;
+    const wrapper = table ? table.parentElement! : list;
+    const body = table ? table.tBodies[0] : list;
+    if (!body?.children.length) return;
+    const cells = Array.from(table?.tHead?.rows[0]?.cells ?? []);
+    const columns = cells.map(th => {
+      const label = th.textContent!.trim();
+      return label === 'Actions' || th.hasAttribute('data-no-filter') ? '' : label;
+    });
+    const rows = Array.from(body.children, node => {
+      const element = node as HTMLElement;
+      const values: Record<string, string> = {};
+      if (element instanceof HTMLTableRowElement) {
+        columns.forEach((key, i) => {
+          if (!key) return;
+          const cell = element.cells[i];
+          const text = cell?.dataset.filterValue ?? cell?.textContent ?? '';
+          values[key] = text.trim().replace(/\s+/g, ' ') || 'Not set';
+        });
+      } else {
+        const fields: Record<string, string | null> = JSON.parse(element.dataset.fields ?? '{}');
+        for (const [key, value] of Object.entries(fields)) values[key] = value?.trim() || 'Not set';
+      }
+      const extra = element.querySelector('[data-search-text]')?.textContent ?? '';
+      const text = [...Object.values(values), extra].join(' ');
+      return { element, values, searchText: text.toLowerCase() };
+    });
+    const keys = Object.keys(rows[0].values);
+    if (!keys.length) return;
+    const template = document.querySelector<HTMLTemplateElement>('#engr-list-tools')!;
+    const tools = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
+    const panel = tools.querySelector<HTMLElement>('[popover]')!;
+    panel.id = 'engr-filter-' + index;
+    const [picker, group] = tools.querySelectorAll('select');
+    const name = table?.getAttribute('aria-label') || list.closest('section')?.querySelector('h2')?.textContent;
+    if (name) {
+      tools.setAttribute('role', 'group');
+      tools.setAttribute('aria-label', name.trim() + ' filters');
+    }
+    for (const key of keys) {
+      picker.appendChild(new Option(key, key));
+      group.appendChild(new Option(key, key));
+    }
+    const prototype = tools.querySelector<HTMLButtonElement>('[data-column]')!;
+    prototype.remove();
+    const headers = new Map<string, HTMLButtonElement>();
+    for (const [i, cell] of cells.entries()) {
+      const key = columns[i];
+      if (!key) continue;
+      const button = prototype.cloneNode(true) as HTMLButtonElement;
+      button.dataset.column = key;
+      button.setAttribute('aria-controls', panel.id);
+      button.setAttribute('aria-label', 'Filter by ' + key);
+      button.insertBefore(document.createTextNode(key), button.firstChild);
+      cell.replaceChildren(button);
+      headers.set(key, button);
+    }
+    if (table) {
+      tools.classList.add('for-table');
+      wrapper.tabIndex = 0;
+      wrapper.setAttribute('role', 'region');
+      wrapper.setAttribute('aria-label', table.getAttribute('aria-label') || 'Records');
+    }
+    list.dataset.enhanced = 'true';
+    wrapper.parentElement!.insertBefore(tools, wrapper);
+    const search = tools.querySelector<HTMLInputElement>('[data-search]')!;
+    const count = tools.querySelector<HTMLElement>('[data-count]')!;
+    const reset = tools.querySelector<HTMLButtonElement>('[data-reset]')!;
+    const chips = tools.querySelector<HTMLElement>('[data-chips]')!;
+    const empty = tools.querySelector<HTMLElement>('[data-empty]')!;
+    const filters: Filters = new Map();
+    const query = () => search.value.trim().toLowerCase();
+
+    function updateCount(total: number) {
+      count.textContent = `${total} of ${rows.length} ${rows.length === 1 ? 'record' : 'records'}`;
+    }
+
+    function render() {
+      const term = query();
+      const visible = rows.filter(row => matches(row, term, filters));
+      updateCount(visible.length);
+      reset.disabled = !filters.size && !search.value && !group.value;
+      empty.hidden = visible.length > 0;
+      chips.replaceChildren();
+      keys.forEach(key => {
+        const button = headers.get(key);
+        const selected = filters.get(key);
+        button?.classList.toggle('filtered', !!selected);
+        button?.setAttribute('aria-label', `Filter by ${key}` + (selected ? ', filter active' : ''));
+        if (!selected) return;
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        const summary = selected.size > 1 ? `${selected.size} selected` : [...selected][0];
+        chip.textContent = `${key} · ${summary} ×`;
+        chip.title = [...selected].join(', ');
+        chip.setAttribute('aria-label', `Remove ${key} filter`);
+        chip.onclick = () => {
+          filters.delete(key);
+          render();
+          search.focus();
+        };
+        chips.appendChild(chip);
+      });
+
+      // Reuse the original nodes so inline forms keep their state and event handlers.
+      const fragment = document.createDocumentFragment();
+      for (const row of visible) row.element.hidden = false;
+      if (!group.value) {
+        for (const row of visible) fragment.appendChild(row.element);
+      } else {
+        for (const [label, members] of groupRows(visible, group.value)) {
+          const heading = document.createElement(table ? 'tr' : list.matches('ul,ol') ? 'li' : 'div');
+          heading.className = 'engr-list-heading';
+          const toggle = document.createElement('button');
+          toggle.type = 'button';
+          toggle.setAttribute('aria-expanded', 'true');
+          toggle.textContent = `${label} (${members.length})`;
+          toggle.onclick = () => {
+            const collapse = toggle.getAttribute('aria-expanded') === 'true';
+            toggle.setAttribute('aria-expanded', String(!collapse));
+            for (const row of members) row.element.hidden = collapse;
+          };
+          if (table) {
+            const th = document.createElement('th');
+            th.colSpan = cells.length;
+            heading.appendChild(th).appendChild(toggle);
+          } else heading.appendChild(toggle);
+          fragment.appendChild(heading);
+          for (const row of members) fragment.appendChild(row.element);
+        }
+      }
+      body.replaceChildren(fragment);
+    }
+
+    const find = panel.querySelector<HTMLInputElement>('[data-find]')!;
+    const all = panel.querySelector<HTMLInputElement>('[data-all]')!;
+    const options = panel.querySelector<HTMLElement>('[data-options]')!;
+    const apply = panel.querySelector<HTMLButtonElement>('[data-apply]')!;
+    const clear = panel.querySelector<HTMLButtonElement>('[data-clear]')!;
+    let anchor: HTMLSelectElement | HTMLButtonElement;
+    let active: Column;
+    let items: HTMLInputElement[] = [];
+    // A search alone applies matching values. Explicit checkbox choices persist across searches.
+    let edited = false;
+    const selectedItems = () => items.filter(item => item.checked && (edited || !item.parentElement!.hidden));
+
+    function updateSelection() {
+      const total = items.filter(item => !item.parentElement!.hidden).length;
+      const selected = items.filter(item => !item.parentElement!.hidden && item.checked).length;
+      all.disabled = !total;
+      all.checked = total > 0 && selected === total;
+      all.indeterminate = selected > 0 && selected < total;
+      apply.disabled = !selectedItems().length;
+      panel.querySelector('[data-total]')!.textContent = total ? `(${selected}/${total})` : '— No matches';
+    }
+
+    function open(button: HTMLSelectElement | HTMLButtonElement, key: string) {
+      anchor = button;
+      active = key;
+      panel.setAttribute('aria-label', 'Filter by ' + key);
+      const selected = filters.get(active);
+      clear.disabled = !selected;
+      panel.querySelector('strong')!.textContent = `Filter by ${active}`;
+      find.value = '';
+      edited = !!selected;
+      options.replaceChildren();
+      items = choices(rows, query(), filters, active).map(([value, n]) => {
+        const label = document.createElement('label');
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.value = value;
+        input.checked = selected?.has(value) ?? true;
+        const tally = document.createElement('span');
+        tally.textContent = String(n);
+        label.replaceChildren(input, value, tally);
+        options.appendChild(label);
+        return input;
+      });
+      updateSelection();
+      panel.showPopover();
+      const rect = anchor.getBoundingClientRect();
+      const left = Math.min(rect.left, document.documentElement.clientWidth - panel.offsetWidth - 10);
+      const top = Math.min(rect.bottom + 4, window.innerHeight - panel.offsetHeight - 10);
+      panel.style.left = Math.max(10, left) + 'px';
+      panel.style.top = Math.max(10, top) + 'px';
+      if (anchor instanceof HTMLButtonElement) anchor.setAttribute('aria-expanded', 'true');
+      if (matchMedia('(pointer: fine)').matches) find.focus();
+      else panel.querySelector<HTMLButtonElement>('[data-cancel]')!.focus({ preventScroll: true });
+    }
+
+    function close() {
+      panel.hidePopover();
+      anchor.focus({ preventScroll: true });
+    }
+
+    panel.addEventListener('beforetoggle', event => {
+      if ((event as ToggleEvent).newState === 'closed' && anchor instanceof HTMLButtonElement) anchor.setAttribute('aria-expanded', 'false');
+    });
+    panel.onkeydown = event => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        close();
+      }
+    };
+    find.oninput = () => {
+      const term = find.value.trim().toLowerCase();
+      for (const item of items) item.parentElement!.hidden = !item.value.toLowerCase().includes(term);
+      updateSelection();
+    };
+    function beginSelection() {
+      if (edited) return;
+      for (const item of items) if (item.parentElement!.hidden) item.checked = false;
+      edited = true;
+    }
+    all.onchange = () => {
+      beginSelection();
+      for (const item of items) if (!item.parentElement!.hidden) item.checked = all.checked;
+      updateSelection();
+    };
+    options.onchange = () => {
+      beginSelection();
+      updateSelection();
+    };
+    apply.onclick = () => {
+      const selected = selectedItems();
+      if (selected.length === items.length) filters.delete(active);
+      else filters.set(active, new Set(selected.map(item => item.value)));
+      close();
+      render();
+    };
+    clear.onclick = () => {
+      filters.delete(active);
+      close();
+      render();
+    };
+    panel.querySelector('button[data-cancel]')!.addEventListener('click', close);
+    headers.forEach((button, key) => button.onclick = () => open(button, key));
+    picker.onchange = () => {
+      if (picker.value) open(picker, picker.value);
+      picker.value = '';
+    };
+    search.oninput = render;
+    group.onchange = render;
+    reset.onclick = () => {
+      search.value = group.value = '';
+      filters.clear();
+      render();
+      search.focus();
+    };
+    updateCount(rows.length);
+  }
+
+  document.addEventListener('astro:page-load', () => {
+    if (!('showPopover' in HTMLElement.prototype)) return;
+    document.querySelectorAll<HTMLElement>('.engr-main .engr-tablewrap > .engr-table, .engr-main [data-engr-list]')
+      .forEach(enhanceList);
+  });
+</script>
+
+<style>
+  .engr-list-tools { min-width: 0; margin-block: .75rem; }
+  .picker { width: auto; max-width: 100%; }
+  @media (min-width: 64rem) {
+    .for-table .picker { display: none; }
+  }
+  :global([data-enhanced] > [hidden]) { display: none !important; }
+  [hidden] { display: none !important; }
+  .tools, .line, .group, .chips {
+    display: flex;
+    gap: .75rem;
+    align-items: center;
+  }
+  .tools { flex-wrap: wrap; margin-bottom: .75rem; }
+  .search { position: relative; flex: 1 1 14rem; max-width: 24rem; }
+  .search svg { position: absolute; left: .75rem; top: 50%; transform: translateY(-50%); color: var(--engr-muted); }
+  .search input { padding-left: 2.25rem; }
+  .group { white-space: nowrap; font-weight: 600; gap: .5rem; }
+  .group select { width: auto; font-weight: 400; }
+  [data-count] { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--engr-muted); }
+  button { cursor: pointer; }
+  .reset { min-height: 2.25rem; color: var(--engr-navy-2); font-weight: 600; }
+  .reset:hover:not(:disabled) { text-decoration: underline; }
+  button:disabled { cursor: default; opacity: .55; }
+  .chips { flex-wrap: wrap; gap: .5rem; }
+  .chips:not(:empty) { margin-bottom: .75rem; }
+  .chips :global(button) {
+    background: var(--engr-gold-wash);
+    color: var(--engr-navy);
+    padding: .35rem .65rem;
+    border-radius: var(--engr-radius-sm);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  :global(.engr-tablewrap:has(> [data-enhanced])) { max-height: 70dvh; }
+  :global(.engr-table[data-enhanced] thead) { position: sticky; top: 0; z-index: 1; }
+  :global(.engr-table thead th:has([data-column])) { padding: 0; }
+  [data-column] {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 2.5rem;
+    padding: 0 .75rem;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    color: var(--engr-navy-2);
+  }
+  [data-column]:hover, [data-column][aria-expanded='true'] { background: var(--engr-gold-wash); }
+  [data-column]:focus-visible { outline-offset: -3px; }
+  [data-column].filtered { background: var(--engr-navy-2); color: white; }
+  .filtered svg { fill: var(--engr-gold); stroke: var(--engr-gold); }
+  :global(.engr-table .engr-list-heading th) {
+    padding: 0;
+    background: var(--engr-paper);
+    color: var(--engr-navy);
+    text-transform: none;
+    font-size: var(--engr-fs-body);
+    letter-spacing: normal;
+  }
+  :global(.engr-list-heading button) {
+    cursor: pointer;
+    text-align: left;
+    font-weight: 600;
+    position: sticky;
+    left: 0;
+    display: block;
+    padding: .65rem .75rem;
+    max-width: min(36rem, 78vw);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    border-left: 3px solid var(--engr-gold);
+  }
+  :global(.engr-list-heading button)::before { content: '▾'; margin-right: .5rem; }
+  :global(.engr-list-heading button[aria-expanded='false'])::before { content: '▸'; }
+  .filter-panel {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    width: min(19rem, 100% - 20px);
+    overflow: auto;
+    max-height: calc(100dvh - 20px);
+    padding: .6rem 1rem 1rem;
+    border: 1px solid var(--engr-line);
+    border-radius: var(--engr-radius);
+    background: var(--engr-surface);
+    color: var(--engr-navy);
+    box-shadow: 0 8px 28px #0b17332b;
+  }
+  .line { justify-content: space-between; margin-bottom: .5rem; }
+  .all, .options :global(label) {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    min-height: 2.25rem;
+    padding: .35rem .25rem;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+  }
+  .all { margin-top: .5rem; font-weight: 600; }
+  .options { max-height: min(16rem, 40dvh); overflow: auto; overscroll-behavior: contain; border-block: 1px solid var(--engr-line); }
+  .options :global(label:hover) { background: var(--engr-gold-wash); }
+  .options :global(label[hidden]) { display: none; }
+  .filter-panel :global(input[type='checkbox']) {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    accent-color: var(--engr-navy-2);
+  }
+  .options :global(span), [data-total] { margin-left: auto; font-size: var(--engr-fs-caption); color: var(--engr-muted); }
+  .actions { margin: .85rem 0 0; justify-content: flex-end; }
+  @media (max-width: 42rem) {
+    .search { flex-basis: 100%; max-width: none; }
+    .picker, .group { flex: 1 1 8rem; min-width: 0; }
+    .group select { flex: 1; min-width: 4.5rem; }
+    .search input, [data-find] { font-size: 1rem; }
+    [data-count] { margin-left: 0; margin-right: auto; }
+    [data-column], .all, .options :global(label) { min-height: 2.75rem; }
+  }
+</style>

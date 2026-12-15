@@ -34,7 +34,7 @@ if (allowed) rows = await listTransfers(await getDb(getEngrEnv(), Astro.locals),
         <thead>
           <tr>
             <th>Asset</th><th>From location</th><th>To location</th>
-            <th>Requested</th><th>Status</th><th>Action</th>
+            <th>Requested</th><th>Status</th><th data-no-filter>Action</th>
           </tr>
         </thead>
         <tbody>

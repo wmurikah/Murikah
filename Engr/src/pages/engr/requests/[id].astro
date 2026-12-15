@@ -153,9 +153,9 @@ const errorMessage = errorCode
         {attachments.length > 0 && (
           <div class="engr-panel">
             <h2>Attachments</h2>
-            <ul class="engr-checklist">
+            <ul data-engr-list class="engr-checklist">
               {attachments.map((a) => (
-                <li>
+                <li data-fields={JSON.stringify({ File: a.fileName, Type: a.hasFile ? 'File' : a.kind.toLowerCase() })}>
                   {a.hasFile ? (
                     <a href={`/api/attachments/${a.id}`} download>{a.fileName}</a>
                   ) : a.safeUrl ? (

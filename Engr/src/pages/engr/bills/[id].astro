@@ -340,9 +340,9 @@ const decideLevel =
           {bill.approvals.length === 0 ? (
             <p class="engr-empty">No decisions recorded yet.</p>
           ) : (
-            <ul class="engr-card__list">
+            <ul data-engr-list class="engr-card__list">
               {bill.approvals.map((a) => (
-                <li>
+                <li data-fields={JSON.stringify({ Level: String(a.level), Approver: a.approverName ?? 'Unknown', Decision: a.decision })}>
                   <span>
                     Level {a.level}, {a.approverName ?? 'Unknown'}
                   </span>
@@ -359,9 +359,9 @@ const decideLevel =
         {bill.payments.length > 0 && (
           <section class="engr-panel" aria-labelledby="bill-payments">
             <h2 id="bill-payments">Payments</h2>
-            <ul class="engr-card__list">
+            <ul data-engr-list class="engr-card__list">
               {bill.payments.map((p) => (
-                <li>
+                <li data-fields={JSON.stringify({ Amount: formatMoneyMinor(p.amountMinor, p.currency), Method: p.method ?? 'Not set', Status: p.status })}>
                   <span>
                     {formatMoneyMinor(p.amountMinor, p.currency)}
                     {p.method ? `, ${p.method}` : ''}

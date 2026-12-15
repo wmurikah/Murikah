@@ -112,9 +112,9 @@ const outstanding = (b: ReadyBillRow) => b.totalMinor - b.paidMinor;
           {ready.length === 0 ? (
             <p class="engr-empty">No bills are awaiting payment.</p>
           ) : (
-            <div class="engr-quotes">
+            <div data-engr-list class="engr-quotes">
               {ready.map((b) => (
-                <div class="engr-quote">
+                <div data-fields={JSON.stringify({ Bill: b.billNo, Contractor: b.contractorName })} class="engr-quote">
                   <div class="engr-quote__head">
                     <div>
                       <a href={`/bills/${b.id}`}>{b.billNo}</a>, {b.contractorName}
@@ -213,7 +213,7 @@ const outstanding = (b: ReadyBillRow) => b.totalMinor - b.paidMinor;
                       Paid on
                     </th>
                     <th scope="col">Status</th>
-                    {canReverse && <th scope="col">Action</th>}
+                    {canReverse && <th data-no-filter scope="col">Action</th>}
                   </tr>
                 </thead>
                 <tbody>

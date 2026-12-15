@@ -129,9 +129,9 @@ const canAllocate = hasAllocatePermission && occ != null && ALLOCATABLE.includes
           {occ.checklist.length === 0 ? (
             <p class="engr-empty">No checklist template is attached to this schedule.</p>
           ) : (
-            <ul class="engr-card__list">
+            <ul data-engr-list class="engr-card__list">
               {occ.checklist.map((item) => (
-                <li>
+                <li data-fields={JSON.stringify({ Item: item.itemText, 'Expected result': item.expectedResult ?? 'Not set' })}>
                   <span>{item.itemText}</span>
                   {item.expectedResult && (
                     <span class="engr-card__muted">{item.expectedResult}</span>
@@ -147,9 +147,9 @@ const canAllocate = hasAllocatePermission && occ != null && ALLOCATABLE.includes
           {history.length === 0 ? (
             <p class="engr-empty">No reminders sent yet.</p>
           ) : (
-            <ul class="engr-card__list">
+            <ul data-engr-list class="engr-card__list">
               {history.map((h) => (
-                <li>
+                <li data-fields={JSON.stringify({ Channel: h.channel, Subject: h.subject ?? 'Not set', Status: h.status })}>
                   <span>
                     {h.channel} {h.subject}
                   </span>

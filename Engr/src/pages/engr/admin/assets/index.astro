@@ -81,10 +81,6 @@ if (allowed) {
     ) : (
       <div class="engr-tablewrap">
         <table class="engr-table engr-table--edit" aria-label="Assets">
-          <caption class="engr-vh">
-            Assets. Manufacturer, model, serial number and install date are hidden on smaller
-            screens; open a row for the full record.
-          </caption>
           <thead>
             <tr>
               <th scope="col">Tag</th>
@@ -95,6 +91,7 @@ if (allowed) {
               <th scope="col" class="engr-col-mid">
                 Category
               </th>
+              <th scope="col">Status</th>
               <th scope="col" class="engr-col-lo">
                 Manufacturer
               </th>
@@ -107,7 +104,6 @@ if (allowed) {
               <th scope="col" class="engr-col-lo engr-num">
                 Install date
               </th>
-              <th scope="col">Status</th>
             </tr>
           </thead>
           <tbody>
@@ -117,13 +113,13 @@ if (allowed) {
                 <td class="engr-trunc">{r.name}</td>
                 <td class="engr-col-mid">{r.stationName}</td>
                 <td class="engr-col-mid">{r.categoryName ?? 'Not set'}</td>
+                <td>
+                  <span class="engr-status">{r.status}</span>
+                </td>
                 <td class="engr-col-lo">{r.manufacturer ?? '-'}</td>
                 <td class="engr-col-lo">{r.model ?? '-'}</td>
                 <td class="engr-col-lo">{r.serialNo ?? '-'}</td>
                 <td class="engr-col-lo engr-num">{shortDate(r.installDate)}</td>
-                <td>
-                  <span class="engr-status">{r.status}</span>
-                </td>
               </tr>
             ))}
           </tbody>

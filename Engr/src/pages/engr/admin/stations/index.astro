@@ -86,7 +86,7 @@ if (allowed) {
             {rows.map((r) => (
               <tr>
                 <td>{canManage ? <a href={`/admin/stations/${r.id}`}>{r.code}</a> : r.code}</td>
-                <td>
+                <td data-filter-value={r.name}>
                   {r.name} {stationMapUrl(r) && (
                     <a href={stationMapUrl(r)} target="_blank" rel="noopener noreferrer">Map pin</a>
                   )}
