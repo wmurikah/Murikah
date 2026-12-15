@@ -514,39 +514,32 @@ export async function markPaidIfCovered(
   }
 }
 
-/** Reopen a PAID bill when payments no longer cover it. Driven by a reversal. */
+/** Reopen a PAID bill when payments no longer cover it. Run inside the reversal transaction. */
 export async function reopenIfUncovered(
-  db: Client,
+  tx: SqlExecutor,
   ctx: { orgId: string; userId: string },
   billId: string,
 ): Promise<void> {
-  const bill = await loadBill(db, ctx.orgId, billId);
+  const bill = await loadBill(tx, ctx.orgId, billId);
   if (!bill || bill.status !== 'PAID') return;
-  const paid = await paidTotal(db, ctx.orgId, billId);
+  const paid = await paidTotal(tx, ctx.orgId, billId);
   if (paid >= bill.totalMinor) return;
   const now = new Date().toISOString();
-  const tx = await db.transaction('write');
-  try {
-    const moved = await tx.execute({
-      sql: `UPDATE bills SET status = 'APPROVED_READY_FOR_PAYMENT', updated_at = ?
-             WHERE id = ? AND org_id = ? AND status = 'PAID'`,
-      args: [now, billId, ctx.orgId],
+  const moved = await tx.execute({
+    sql: `UPDATE bills SET status = 'APPROVED_READY_FOR_PAYMENT', updated_at = ?
+           WHERE id = ? AND org_id = ? AND status = 'PAID'`,
+    args: [now, billId, ctx.orgId],
+  });
+  if (moved.rowsAffected === 1) {
+    await tx.execute({
+      sql: `INSERT INTO audit_logs (org_id, actor_user_id, action, entity_type, entity_id, after_json)
+            VALUES (?, ?, 'bill.reopen', 'bill', ?, ?)`,
+      args: [
+        ctx.orgId,
+        ctx.userId,
+        billId,
+        JSON.stringify({ status: 'APPROVED_READY_FOR_PAYMENT' }),
+      ],
     });
-    if (moved.rowsAffected === 1) {
-      await tx.execute({
-        sql: `INSERT INTO audit_logs (org_id, actor_user_id, action, entity_type, entity_id, after_json)
-              VALUES (?, ?, 'bill.reopen', 'bill', ?, ?)`,
-        args: [
-          ctx.orgId,
-          ctx.userId,
-          billId,
-          JSON.stringify({ status: 'APPROVED_READY_FOR_PAYMENT' }),
-        ],
-      });
-    }
-    await tx.commit();
-  } catch (err) {
-    await tx.rollback();
-    throw err;
   }
 }

@@ -6,7 +6,7 @@
  * reversal reopens it if the paid total drops below the total. Org-scoped.
  */
 import type { Client } from '@libsql/client/web';
-import { enqueue } from '../notify';
+import { enqueue, type SqlExecutor } from '../notify';
 import { markPaidIfCovered, reopenIfUncovered } from '../workflow/billState';
 import { checkPayer } from '../workflow/sod';
 
@@ -116,43 +116,112 @@ export async function recordPayment(
   return { ok: true, paymentId: id };
 }
 
+/** The same projection drives the review page and the check under the write lock. */
+export async function getReversalReview(db: SqlExecutor, orgId: string, paymentId: string) {
+  const result = await db.execute({
+    sql: `SELECT p.id, p.status, p.amount_minor, p.currency, p.reference, p.method, p.paid_at,
+                 b.id AS bill_id, b.bill_no, b.total_minor, b.status AS bill_status,
+                 c.id AS contractor_id, c.name AS contractor_name,
+                 (SELECT COALESCE(SUM(other.amount_minor), 0) FROM payments other
+                   WHERE other.org_id = p.org_id AND other.bill_id = p.bill_id
+                     AND other.status != 'REVERSED') AS paid
+            FROM payments p
+            JOIN bills b ON b.id = p.bill_id AND b.org_id = p.org_id
+            JOIN contractors c ON c.id = b.contractor_id AND c.org_id = b.org_id
+           WHERE p.org_id = ? AND p.id = ?`,
+    args: [orgId, paymentId],
+  });
+  const row = result.rows[0];
+  if (!row) return null;
+  const amountMinor = Number(row.amount_minor);
+  const balance = Number(row.total_minor) - Number(row.paid);
+  const review = {
+    paymentId,
+    status: String(row.status),
+    billId: String(row.bill_id),
+    billNo: String(row.bill_no),
+    billStatus: String(row.bill_status),
+    contractorName: String(row.contractor_name),
+    reference: row.reference == null ? null : String(row.reference),
+    method: row.method == null ? null : String(row.method),
+    paidAt: row.paid_at == null ? null : String(row.paid_at),
+    currency: String(row.currency),
+    amountMinor,
+    outstandingMinor: Math.max(0, balance),
+    resultingMinor: Math.max(0, balance + amountMinor),
+    reopens: row.bill_status === 'PAID' && balance + amountMinor > 0,
+  };
+  // Optimistic concurrency check only. No amounts from the client drive accounting.
+  const snapshot = JSON.stringify([orgId, row.contractor_id, Number(row.total_minor), review]);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(snapshot));
+  const reviewKey = Array.from(new Uint8Array(digest), (v) => v.toString(16).padStart(2, '0')).join(
+    '',
+  );
+  return { ...review, reviewKey };
+}
+
 export async function reversePayment(
   db: Client,
   ctx: { orgId: string; userId: string },
   paymentId: string,
+  input: { confirm?: unknown; reason?: unknown; reviewKey?: unknown },
 ): Promise<PaymentResult> {
   const { orgId } = ctx;
-  const payRes = await db.execute({
-    sql: `SELECT bill_id, status FROM payments WHERE id = ? AND org_id = ? LIMIT 1`,
-    args: [paymentId, orgId],
-  });
-  const pay = payRes.rows[0];
-  if (!pay) return { ok: false, code: 'not_found', message: 'Payment not found.' };
-  if (String(pay.status) === 'REVERSED') {
-    return { ok: false, code: 'conflict', message: 'This payment is already reversed.' };
+  const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
+  if (input.confirm !== paymentId || !reason || reason.length > 500 || !input.reviewKey) {
+    return {
+      ok: false,
+      code: 'invalid',
+      message:
+        'Review the payment, enter a reason of up to 500 characters and confirm the reversal.',
+    };
   }
-  const billId = String(pay.bill_id);
   const tx = await db.transaction('write');
   try {
+    const review = await getReversalReview(tx, orgId, paymentId);
+    if (!review) {
+      await tx.rollback();
+      return { ok: false, code: 'not_found', message: 'Payment not found.' };
+    }
+    if (review.status === 'REVERSED' || review.reviewKey !== input.reviewKey) {
+      await tx.rollback();
+      return {
+        ok: false,
+        code: 'conflict',
+        message: 'The payment or bill changed. Review the latest details.',
+      };
+    }
     const moved = await tx.execute({
-      sql: `UPDATE payments SET status = 'REVERSED' WHERE id = ? AND org_id = ? AND status != 'REVERSED'`,
-      args: [paymentId, orgId],
+      sql: `UPDATE payments SET status = 'REVERSED' WHERE id = ? AND org_id = ? AND status = ?`,
+      args: [paymentId, orgId, review.status],
     });
-    if (moved.rowsAffected === 0) {
+    if (moved.rowsAffected !== 1) {
       await tx.rollback();
       return { ok: false, code: 'conflict', message: 'This payment can no longer be reversed.' };
     }
     await tx.execute({
       sql: `INSERT INTO audit_logs (org_id, actor_user_id, action, entity_type, entity_id, after_json)
             VALUES (?, ?, 'payment.reverse', 'payment', ?, ?)`,
-      args: [orgId, ctx.userId, paymentId, JSON.stringify({ bill_id: billId })],
+      args: [
+        orgId,
+        ctx.userId,
+        paymentId,
+        JSON.stringify({
+          bill_id: review.billId,
+          amount_minor: review.amountMinor,
+          currency: review.currency,
+          outstanding_before_minor: review.outstandingMinor,
+          outstanding_after_minor: review.resultingMinor,
+          reason,
+        }),
+      ],
     });
+    await reopenIfUncovered(tx, ctx, review.billId);
     await tx.commit();
   } catch (err) {
     await tx.rollback();
     throw err;
   }
-  await reopenIfUncovered(db, ctx, billId);
   return { ok: true, paymentId };
 }
 
