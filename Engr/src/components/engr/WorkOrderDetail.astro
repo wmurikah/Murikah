@@ -460,14 +460,7 @@ const errorMessage =
 }
 
 <h2 class="engr-card__label" style="margin-top:1.5rem">Timeline</h2>
-<WorkOrderTimeline
-  createdAt={wo.createdAt}
-  contractorAcceptedAt={wo.contractorAcceptedAt}
-  techAssignedAt={wo.techAssignedAt}
-  techAcceptedAt={wo.techAcceptedAt}
-  onsiteAt={wo.onsiteAt}
-  closedAt={wo.closedAt}
-/>
+<WorkOrderTimeline wo={wo} />
 
 {
   has('assign_technician') && (

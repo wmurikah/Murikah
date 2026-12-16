@@ -24,6 +24,7 @@
  */
 import type { Client } from '@libsql/client/web';
 import { enqueue, type SqlExecutor } from '../notify';
+import { alwaysApproveRoles, eligibleApprover, reviewVersion, senderSql } from '../repos/procurement.ts';
 import { WO_STATUS } from './workOrderState';
 
 const newId = (): string => crypto.randomUUID().replace(/-/g, '');
@@ -32,11 +33,6 @@ function isUniqueViolation(err: unknown): boolean {
   const text = String(err instanceof Error ? err.message : err);
   return text.includes('UNIQUE') || text.includes('SQLITE_CONSTRAINT');
 }
-
-// Roles that may always sign off a procurement award, regardless of the
-// segregation-of-duties rule. There is no dedicated procurement role in the seed
-// yet; add 'PROCUREMENT' to this list when it is introduced.
-const ALWAYS_APPROVE_ROLES = ['OWNER', 'ADMIN'];
 
 export interface WorkflowActor {
   orgId: string;
@@ -201,6 +197,7 @@ async function createWorkOrderFromQuote(
   site: RequestSite,
   fromStatus: string,
   procurement: boolean,
+  version?: string,
 ): Promise<AwardedOrError> {
   const year = new Date().getUTCFullYear();
   const base = await countWoForYear(db, actor.orgId, year);
@@ -214,9 +211,10 @@ async function createWorkOrderFromQuote(
       // Award the RFQ under an optimistic guard, so a second concurrent award
       // cannot proceed.
       const awarded = await tx.execute({
-        sql: `UPDATE rfqs SET status = 'AWARDED', updated_at = ?
-               WHERE id = ? AND org_id = ? AND status = ?`,
-        args: [now, rfq.id, actor.orgId, fromStatus],
+        sql: `UPDATE rfqs AS rq SET status = 'AWARDED', updated_at = ?
+               WHERE id = ? AND org_id = ? AND status = ?
+               ${procurement ? `AND ${reviewVersion} = ?` : ''}`,
+        args: [now, rfq.id, actor.orgId, fromStatus, ...(procurement ? [version ?? ''] : [])],
       });
       if (awarded.rowsAffected === 0) {
         await tx.rollback();
@@ -338,7 +336,7 @@ async function notifyProcurementApprovers(
   rfq: RfqCore,
 ): Promise<void> {
   // Notify the always-eligible approvers (OWNER, ADMIN), never the sender.
-  const placeholders = ALWAYS_APPROVE_ROLES.map(() => '?').join(',');
+  const placeholders = alwaysApproveRoles.map(() => '?').join(',');
   const res = await tx.execute({
     sql: `SELECT DISTINCT u.id AS id
             FROM users u
@@ -348,7 +346,7 @@ async function notifyProcurementApprovers(
              AND (r.org_id IS NULL OR r.org_id = ?)
              AND r.code IN (${placeholders})
              AND u.id != ?`,
-    args: [orgId, orgId, ...ALWAYS_APPROVE_ROLES, senderUserId],
+    args: [orgId, orgId, ...alwaysApproveRoles, senderUserId],
   });
   for (const row of res.rows) {
     await enqueue(tx, orgId, {
@@ -443,28 +441,6 @@ export async function awardRfq(
   return sendToProcurement(db, actor, rfq, quote);
 }
 
-/** The user who sent this RFQ to procurement, read from the audit trail. */
-async function procurementSender(db: Client, orgId: string, rfqId: string): Promise<string | null> {
-  const res = await db.execute({
-    sql: `SELECT actor_user_id FROM audit_logs
-           WHERE org_id = ? AND entity_type = 'rfq' AND entity_id = ? AND action = 'rfq.award'
-        ORDER BY created_at DESC LIMIT 1`,
-    args: [orgId, rfqId],
-  });
-  const row = res.rows[0];
-  return row && row.actor_user_id != null ? String(row.actor_user_id) : null;
-}
-
-function isEligibleApprover(
-  actor: WorkflowActor,
-  rfq: RfqCore,
-  senderUserId: string | null,
-): boolean {
-  if (!actor.perms.includes('rfq.award')) return false;
-  if (actor.roles.some((role) => ALWAYS_APPROVE_ROLES.includes(role))) return true;
-  return actor.userId !== rfq.createdBy && actor.userId !== senderUserId;
-}
-
 /**
  * Procurement sign-off on an above-threshold award. The approver must hold
  * rfq.award and, unless they are an OWNER or ADMIN, must not be the user who
@@ -475,8 +451,8 @@ export async function decideProcurement(
   db: Client,
   actor: WorkflowActor,
   rfqId: string,
-  decision: 'approve' | 'reject',
-  options: { reason?: string; cancel?: boolean } = {},
+  decision: 'approve' | 'return' | 'cancel',
+  options: { reason: string; version: string; confirmation: string },
 ): Promise<ProcurementOutcome> {
   const rfq = await loadRfq(db, actor.orgId, rfqId);
   if (!rfq) return { ok: false, code: 'not_found', message: 'RFQ not found.' };
@@ -484,8 +460,15 @@ export async function decideProcurement(
     return { ok: false, code: 'conflict', message: 'This RFQ is not awaiting procurement.' };
   }
 
-  const sender = await procurementSender(db, actor.orgId, rfqId);
-  if (!isEligibleApprover(actor, rfq, sender)) {
+  const review = (await db.execute({
+    sql: `SELECT ${senderSql} AS sender, ${reviewVersion} AS version FROM rfqs rq
+      WHERE rq.org_id = ? AND rq.id = ? AND rq.status = 'SENT_TO_PROCUREMENT'`,
+    args: [actor.orgId, rfqId],
+  })).rows[0];
+  if (!review || review.version !== options.version) {
+    return { ok: false, code: 'conflict', message: 'The award changed. Review it again.' };
+  }
+  if (!eligibleApprover(actor, rfq.createdBy, review.sender == null ? null : String(review.sender))) {
     return {
       ok: false,
       code: 'forbidden',
@@ -493,24 +476,28 @@ export async function decideProcurement(
     };
   }
 
+  if (options.reason.length > 500 || (decision === 'cancel' &&
+      (options.confirmation !== rfqId || !options.reason.trim()))) {
+    return { ok: false, code: 'invalid', message: 'Confirm cancellation and give a reason of up to 500 characters.' };
+  }
   if (decision === 'approve') {
     const quote = await loadSelectedQuote(db, actor.orgId, rfqId);
     if (!quote) return { ok: false, code: 'invalid', message: 'No selected quote to approve.' };
     const site = await loadRequestSite(db, actor.orgId, rfq.requestId);
     if (!site)
       return { ok: false, code: 'not_found', message: 'The linked request was not found.' };
-    return createWorkOrderFromQuote(db, actor, rfq, quote, site, 'SENT_TO_PROCUREMENT', true);
+    return createWorkOrderFromQuote(db, actor, rfq, quote, site, 'SENT_TO_PROCUREMENT', true, options.version);
   }
 
   // Reject: return to OPEN for a fresh award, or CANCELLED, with the reason.
   const now = new Date().toISOString();
-  const nextStatus: 'OPEN' | 'CANCELLED' = options.cancel ? 'CANCELLED' : 'OPEN';
+  const nextStatus: 'OPEN' | 'CANCELLED' = decision === 'cancel' ? 'CANCELLED' : 'OPEN';
   const tx = await db.transaction('write');
   try {
     const moved = await tx.execute({
-      sql: `UPDATE rfqs SET status = ?, updated_at = ?
-             WHERE id = ? AND org_id = ? AND status = 'SENT_TO_PROCUREMENT'`,
-      args: [nextStatus, now, rfq.id, actor.orgId],
+      sql: `UPDATE rfqs AS rq SET status = ?, updated_at = ?
+             WHERE id = ? AND org_id = ? AND status = 'SENT_TO_PROCUREMENT' AND ${reviewVersion} = ?`,
+      args: [nextStatus, now, rfq.id, actor.orgId, options.version],
     });
     if (moved.rowsAffected === 0) {
       await tx.rollback();

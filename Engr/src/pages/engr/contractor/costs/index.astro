@@ -70,7 +70,7 @@ if (allowed) {
                   <select id="cost-wo" class="engr-select" name="work_order_id" required>
                     <option value="">Choose a work order</option>
                     {costable.map((w) => (
-                      <option value={w.id}>
+                      <option value={w.id} selected={w.id === Astro.url.searchParams.get("workorder")}>
                         {w.woNo}, {w.stationName}
                       </option>
                     ))}

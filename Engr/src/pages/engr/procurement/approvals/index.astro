@@ -1,13 +1,7 @@
 ---
 export const prerender = false;
 
-/**
- * Procurement approvals: RFQs whose selected quote is above the threshold and
- * awaits sign-off. Gate: rfq.award. The endpoint enforces the full
- * segregation-of-duties rule (an OWNER or ADMIN may always act, otherwise the
- * approver must not be the raiser or the sender). Here the page hides the
- * actions from the raiser, as a first, friendly guard.
- */
+import { eligibleApprover } from '@engr/repos/procurement';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
@@ -19,20 +13,24 @@ const engr = Astro.locals.engr;
 if (!engr) return Astro.redirect('/login');
 
 const allowed = can(Astro.locals, 'rfq.award');
-const alwaysApprove = engr.roles.includes('OWNER') || engr.roles.includes('ADMIN');
 const errorCode = Astro.url.searchParams.get('error');
 const done = Astro.url.searchParams.get('done');
 
 let rows: PendingProcurementRow[] = [];
+const focus = Astro.url.searchParams.get('focus');
 if (allowed) {
   const db = await getDb(getEngrEnv(), Astro.locals);
   rows = await listPendingProcurement(db, engr.orgId);
+  if (focus) {
+    rows = rows.filter(row => row.id === focus);
+  }
 }
 const mayAct = (row: PendingProcurementRow): boolean =>
-  alwaysApprove || row.createdBy !== engr.userId;
+  eligibleApprover(engr, row.createdBy, row.sender);
 ---
 
 <EngrLayout title="Procurement approvals">
+  {focus && allowed && <a class="engr-link" href={Astro.locals.engrPath ?? Astro.url.pathname}>Show full queue</a>}
   <div class="engr-page-head">
     <div>
       <h1>Procurement approvals</h1>
@@ -47,7 +45,8 @@ const mayAct = (row: PendingProcurementRow): boolean =>
       </p>
     ) : errorCode ? (
       <p class="engr-error" role="alert">
-        That decision could not be completed. Refresh and try again.
+        {errorCode === 'conflict' ? 'This award changed. Check the current details before deciding again.'
+          : 'Decision unsuccessful. Check the reason and confirmation before trying again.'}
       </p>
     ) : null
   }
@@ -69,7 +68,7 @@ const mayAct = (row: PendingProcurementRow): boolean =>
         You do not have access to procurement approvals.
       </p>
     ) : rows.length === 0 ? (
-      <p class="engr-empty">Nothing awaiting sign-off.</p>
+      <p class="engr-empty">{focus ? 'This award is no longer awaiting sign-off.' : 'Nothing awaiting sign-off.'}</p>
     ) : (
       <div data-register data-engr-list style="display:grid;gap:1.25rem;max-width:44rem">
         {rows.map((r) => (
@@ -90,7 +89,7 @@ const mayAct = (row: PendingProcurementRow): boolean =>
               <dd>
                 {r.selectedTotalMinor == null
                   ? 'Not available'
-                  : formatMoneyMinor(r.selectedTotalMinor, r.currency)}
+                  : formatMoneyMinor(r.selectedTotalMinor, r.quoteCurrency)}
               </dd>
               <dt>Threshold</dt>
               <dd>
@@ -113,6 +112,7 @@ const mayAct = (row: PendingProcurementRow): boolean =>
                   class="engr-actionbar"
                   style="margin-top:0.75rem"
                 >
+                  <input type="hidden" name="version" value={r.version} />
                   <input type="hidden" name="decision" value="approve" />
                   <button type="submit" class="engr-btn engr-btn--primary">
                     Approve and create work order
@@ -124,30 +124,38 @@ const mayAct = (row: PendingProcurementRow): boolean =>
                   class="engr-form"
                   style="margin-top:0.6rem"
                 >
-                  <input type="hidden" name="decision" value="reject" />
+                  <input type="hidden" name="version" value={r.version} />
+                  <input type="hidden" name="decision" value="return" />
+                  <p>Return this RFQ to the engineer to select a quote again. It stays open.</p>
                   <div class="engr-field">
-                    <label for={`reason-${r.id}`}>Reason</label>
-                    <textarea
-                      id={`reason-${r.id}`}
-                      class="engr-textarea"
-                      name="reason"
-                      maxlength="500"
-                    />
+                    <label for={`reason-${r.id}`}>Revision notes (optional)</label>
+                    <textarea id={`reason-${r.id}`} class="engr-textarea" name="reason" maxlength="500" />
                   </div>
-                  <label class="engr-check">
-                    <input type="checkbox" name="cancel" value="1" />
-                    <span>Cancel the RFQ entirely, rather than returning it for a fresh award</span>
-                  </label>
-                  <div class="engr-actionbar">
-                    <button type="submit" class="engr-btn engr-btn--danger">
-                      Reject
-                    </button>
-                  </div>
+                  <button type="submit" class="engr-btn engr-btn--secondary">Return for revision</button>
                 </form>
+                <details style="margin-top:1.25rem">
+                  <summary style="cursor:pointer;font-weight:600;padding-block:.75rem">Cancel RFQ</summary>
+                  <form method="post" action={`/api/rfqs/${r.id}/procurement-decision`} class="engr-form">
+                    <input type="hidden" name="decision" value="cancel" />
+                    <input type="hidden" name="version" value={r.version} />
+                    <p>Cancel <strong>{r.rfqNo}</strong> for <strong>{r.selectedContractorName ?? 'Unknown contractor'}</strong>
+                      {' · '}{r.selectedTotalMinor == null ? 'Total unavailable' : formatMoneyMinor(r.selectedTotalMinor, r.quoteCurrency)}?</p>
+                    <p>This permanently closes the RFQ. No work order will be created. To select another quote, use Return for revision.</p>
+                    <div class="engr-field">
+                      <label for={`cancel-${r.id}`}>Reason for cancellation</label>
+                      <textarea id={`cancel-${r.id}`} class="engr-textarea" name="reason" required maxlength="500" />
+                    </div>
+                    <label class="engr-check">
+                      <input type="checkbox" name="confirm_cancel" value={r.id} required />
+                      I confirm I want to cancel {r.rfqNo}.
+                    </label>
+                    <button class="engr-btn engr-btn--danger" type="submit">Confirm cancellation</button>
+                  </form>
+                </details>
               </>
             ) : (
               <p class="engr-notice" style="margin-top:0.75rem">
-                You raised this RFQ, so a different approver must sign it off.
+                You raised or submitted this award, so a different approver must sign it off.
               </p>
             )}
           </div>

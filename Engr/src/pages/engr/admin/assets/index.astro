@@ -110,7 +110,13 @@ if (allowed) {
             {rows.map((r) => (
               <tr>
                 <td>{canManage ? <a href={`/admin/assets/${r.id}`}>{r.tag}</a> : r.tag}</td>
-                <td class="engr-trunc">{r.name}</td>
+                <td class="engr-trunc" data-filter-value={r.name}>
+                  {r.name.length > 16 ? (
+                    <details class="asset-name">
+                      <summary title="Toggle full asset name">{r.name}</summary>
+                    </details>
+                  ) : r.name}
+                </td>
                 <td class="engr-col-mid">{r.stationName}</td>
                 <td class="engr-col-mid">{r.categoryName ?? 'Not set'}</td>
                 <td>
@@ -129,3 +135,17 @@ if (allowed) {
   }
 </EngrLayout>
 
+
+<style>
+  .engr-trunc { white-space: normal; overflow-wrap: anywhere; }
+  .asset-name summary {
+    white-space: nowrap;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    list-style-position: inside;
+    text-decoration: underline dotted;
+    text-underline-offset: .2em;
+  }
+  .asset-name[open] summary { white-space: normal; overflow-wrap: anywhere; }
+</style>

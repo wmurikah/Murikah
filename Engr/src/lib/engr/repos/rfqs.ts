@@ -1,3 +1,4 @@
+import { reviewVersion, senderSql } from './procurement.ts';
 /**
  * RFQ repository: prepare an RFQ from an accepted request, submit it for
  * independent release, then invite pre-qualified contractors.
@@ -503,6 +504,9 @@ export async function getRfqDetail(
 }
 
 export interface PendingProcurementRow {
+  version: string;
+  sender: string | null;
+  quoteCurrency: string;
   id: string;
   rfqNo: string;
   requestNo: string;
@@ -520,20 +524,24 @@ export async function listPendingProcurement(
   orgId: string,
 ): Promise<PendingProcurementRow[]> {
   const res = await db.execute({
-    sql: `SELECT rq.id, rq.rfq_no, rq.created_by, rq.approval_threshold_minor, rq.currency,
+    sql: `SELECT ${reviewVersion} AS version, ${senderSql} AS sender, q.currency AS quote_currency,
+                 rq.id, rq.rfq_no, rq.created_by, rq.approval_threshold_minor, rq.currency,
                  sr.request_no, s.name AS station_name,
                  q.total_minor AS selected_total, c.name AS selected_contractor
             FROM rfqs rq
-            JOIN service_requests sr ON sr.id = rq.request_id
-            JOIN stations s ON s.id = sr.station_id
+            JOIN service_requests sr ON sr.id = rq.request_id AND sr.org_id = rq.org_id
+            JOIN stations s ON s.id = sr.station_id AND s.org_id = rq.org_id
             LEFT JOIN quotes q ON q.rfq_id = rq.id AND q.org_id = rq.org_id AND q.status = 'SELECTED'
-            LEFT JOIN contractors c ON c.id = q.contractor_id
+            LEFT JOIN contractors c ON c.id = q.contractor_id AND c.org_id = rq.org_id
            WHERE rq.org_id = ? AND rq.status = 'SENT_TO_PROCUREMENT'
         ORDER BY rq.updated_at DESC`,
     args: [orgId],
   });
   return res.rows.map((row) => ({
     id: String(row.id),
+    version: String(row.version),
+    sender: row.sender == null ? null : String(row.sender),
+    quoteCurrency: String(row.quote_currency ?? row.currency),
     rfqNo: String(row.rfq_no),
     requestNo: String(row.request_no),
     stationName: String(row.station_name),

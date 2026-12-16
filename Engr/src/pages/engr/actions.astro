@@ -1,0 +1,67 @@
+---
+export const prerender = false;
+
+import EngrLayout from '@/layouts/EngrLayout.astro';
+import { getDb } from '@engr/db';
+import { getEngrEnv } from '@engr/env';
+import { eatDateString } from '@engr/time';
+import { getPendingActions } from '@engr/repos/navigationPending';
+
+const actor = Astro.locals.engr;
+if (!actor) return Astro.redirect('/login');
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+const db = await getDb(getEngrEnv(), Astro.locals);
+const actions = await getPendingActions(db, actor, eatDateString(new Date()));
+---
+
+<EngrLayout title="Needs my action">
+  <div class="engr-page-head">
+    <div>
+      <h1>Needs my action</h1>
+      <p class="engr-lead">Open a record to review it or take the next step.</p>
+    </div>
+  </div>
+  {
+    actions.length ? (
+      <div data-register data-engr-list class="action-list">
+        {actions.map(({ action, label, href }) => (
+          <a
+            href={href}
+            data-fields={JSON.stringify({ Action: action, Record: label })}
+            class="engr-card"
+          >
+            <strong>{label}</strong>
+            <span>{action} →</span>
+          </a>
+        ))}
+      </div>
+    ) : (
+      <p class="engr-empty">You have no pending actions.</p>
+    )
+  }
+</EngrLayout>
+
+<style>
+  .action-list {
+    display: grid;
+    gap: 0.5rem;
+    max-width: 54rem;
+  }
+  a.engr-card {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.25rem 1rem;
+    padding: 0.9rem 1rem;
+    overflow-wrap: anywhere;
+    color: var(--color-ink);
+    text-decoration: none;
+  }
+  a.engr-card span {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  a.engr-card:hover {
+    border-color: currentColor;
+  }
+</style>

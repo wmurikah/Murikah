@@ -16,10 +16,15 @@ const allowed = can(Astro.locals, 'cost.approve');
 
 let l1: CostListRow[] = [];
 let l2: CostListRow[] = [];
+const focus = Astro.url.searchParams.get('focus');
 if (allowed) {
   const db = await getDb(getEngrEnv(), Astro.locals);
   l1 = await listPendingCosts(db, engr.orgId, 1);
   l2 = await listPendingCosts(db, engr.orgId, 2);
+  if (focus) {
+    l1 = l1.filter(row => row.id === focus);
+    l2 = l2.filter(row => row.id === focus);
+  }
 }
 
 const section = (title: string, rows: CostListRow[]) => ({ title, rows });
@@ -30,6 +35,7 @@ const sections = [
 ---
 
 <EngrLayout title="Cost approvals">
+  {focus && allowed && <a class="engr-link" href={Astro.locals.engrPath ?? Astro.url.pathname}>Show full queue</a>}
   <div class="engr-page-head">
     <div>
       <h1>Cost approvals</h1>

@@ -117,6 +117,7 @@ const rawGroups: NavGroup[] = [
     label: 'Overview',
     icon: 'overview',
     items: visibleNavItems([
+      { href: '/actions', label: 'Needs my action', icon: 'actions' },
       { href: '/notifications', label: 'My inbox', icon: 'bell' },
       has('reports.view')
         ? { href: '/', label: 'Dashboard', icon: 'dashboard', match: ['/'] }
@@ -308,6 +309,11 @@ const groupActive = (group: NavGroup) => group.items.some(activeItem);
                     <span class="engr-orgid__name">{orgName}</span>
                   </span>
                 </a>
+                <button class="engr-pin" type="button" aria-pressed="false" aria-label="Pin sidebar" title="Pin sidebar">
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                    <path d="M8 4h12v12l-4-4-5 5v3l-7-7h3l5-5zM8 16l-5 5"/>
+                  </svg>
+                </button>
                 <button type="button" class="engr-navclose" aria-label="Close menu" data-navclose>×</button>
               </div>
 
@@ -386,6 +392,7 @@ const groupActive = (group: NavGroup) => group.items.some(activeItem);
           </aside>
 
           <main id="engr-main" class="engr-main" data-register-user={engr && JSON.stringify([engr.orgId, engr.userId, engr.roles])}>
+            <a class="engr-link" href="/actions" data-actions-back hidden>← Back to Needs my action</a>
             <slot />
           </main>
         </div>
@@ -467,6 +474,21 @@ const groupActive = (group: NavGroup) => group.items.some(activeItem);
         const scrim = shell.querySelector<HTMLElement>('[data-navscrim]');
         const closeButton = shell.querySelector<HTMLButtonElement>('[data-navclose]');
         const main = shell.querySelector('main');
+        const pin = shell.querySelector<HTMLButtonElement>('.engr-pin');
+        if (pin && main?.dataset.registerUser) {
+          const key = 'engr.pin.' + main.dataset.registerUser;
+          const setPinned = (pinned: boolean) => {
+            shell.classList.toggle('is-pinned', pinned);
+            pin.setAttribute('aria-pressed', String(pinned));
+            pin.title = pinned ? 'Unpin sidebar' : 'Pin sidebar';
+          };
+          try { setPinned(localStorage.getItem(key) === '1'); } catch { /* use thin default */ }
+          pin.onclick = () => {
+            const pinned = !shell.classList.contains('is-pinned');
+            setPinned(pinned);
+            try { localStorage.setItem(key, pinned ? '1' : '0'); } catch { /* session only */ }
+          };
+        }
         const close = () => {
           if (!shell.classList.contains('is-open')) return;
           shell.classList.remove('is-open');

@@ -8,8 +8,16 @@
  * This is a read-only presentation layer; it never changes workflow state.
  */
 import type { Client } from '@libsql/client/web';
+import { workOrderPath } from '../workOrderPath.ts';
+import { alwaysApproveRoles, senderSql } from './procurement.ts';
 import { actorDataScope } from '../auth/dataScope.ts';
-import { portalActions, pendingArrival, requestDraft, mayReviewAssignment, contractorReady } from './workOrderQueues.ts';
+import {
+  portalActions,
+  pendingArrival,
+  requestDraft,
+  mayReviewAssignment,
+  contractorReady,
+} from './workOrderQueues.ts';
 
 export type PendingNavKey =
   | 'requests'
@@ -39,6 +47,9 @@ export interface PendingNavActor {
 export interface CountStatement {
   key: PendingNavKey;
   sql: string;
+  recordsSql: string;
+  action: string;
+  path: (id: string) => string;
   args: Array<string | number>;
 }
 
@@ -51,7 +62,9 @@ export function requestActions(userId: string, perms: readonly string[]) {
     args.push(userId);
   }
   if (has('workorder.create') || has('rfq.create')) {
-    conditions.push("(sr.status = 'ACCEPTED' AND (sr.assigned_engineer_id = ? OR sr.assigned_engineer_id IS NULL) AND NOT EXISTS (SELECT 1 FROM work_orders wo WHERE wo.org_id = sr.org_id AND wo.request_id = sr.id AND wo.deleted_at IS NULL) AND NOT EXISTS (SELECT 1 FROM rfqs rq WHERE rq.org_id = sr.org_id AND rq.request_id = sr.id AND rq.status <> 'CANCELLED'))");
+    conditions.push(
+      "(sr.status = 'ACCEPTED' AND (sr.assigned_engineer_id = ? OR sr.assigned_engineer_id IS NULL) AND NOT EXISTS (SELECT 1 FROM work_orders wo WHERE wo.org_id = sr.org_id AND wo.request_id = sr.id AND wo.deleted_at IS NULL) AND NOT EXISTS (SELECT 1 FROM rfqs rq WHERE rq.org_id = sr.org_id AND rq.request_id = sr.id AND rq.status <> 'CANCELLED'))",
+    );
     args.push(userId);
   }
   return { sql: conditions.join(' OR ') || '0', args };
@@ -63,33 +76,79 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
   const has = (permission: string) => actor.perms.includes(permission);
   const scope = actorDataScope(actor.roles);
   const statements: CountStatement[] = [];
-  const add = (key: PendingNavKey, sql: string, args: Array<string | number> = [orgId]) =>
-    statements.push({ key, sql, args });
+  // Counts and links share the complete FROM/WHERE clause and bound parameters.
+  const add = (
+    key: PendingNavKey,
+    action: string,
+    fields: string,
+    path: CountStatement['path'],
+    from: string,
+    args: Array<string | number> = [orgId],
+  ) =>
+    statements.push({
+      key,
+      action,
+      path,
+      args,
+      sql: `SELECT COUNT(*) AS n ${from}`,
+      recordsSql: `SELECT ${fields} AS label ${from} ORDER BY label, 1`,
+    });
+  const costLabel =
+    '(SELECT wo.wo_no FROM work_orders wo WHERE wo.org_id = wc.org_id AND wo.id = wc.work_order_id)';
 
   if (scope === 'org' && has('requests.view')) {
     const { sql, args } = requestActions(userId, actor.perms);
-    if (sql !== '0') add('requests', `SELECT COUNT(*) AS n FROM service_requests sr WHERE sr.org_id = ? AND sr.deleted_at IS NULL AND (${sql})`, [orgId, ...args]);
+    if (sql !== '0')
+      add(
+        'requests',
+        'Review request',
+        `sr.id, sr.request_no`,
+        (id) => '/requests/' + id,
+        `FROM service_requests sr WHERE sr.org_id = ? AND sr.deleted_at IS NULL AND (${sql})`,
+        [orgId, ...args],
+      );
   }
 
   if (has('workorder.view')) {
     if (scope === 'contractor' || scope === 'technician') {
       const queue = portalActions(scope, actor.perms);
       if (queue.sql !== '0') {
-        const owner = scope === 'contractor'
-          ? 'JOIN contractors c ON c.id = wo.contractor_id AND c.org_id = wo.org_id'
-          : 'JOIN technicians t ON t.id = wo.technician_id AND t.org_id = wo.org_id';
+        const owner =
+          scope === 'contractor'
+            ? 'JOIN contractors c ON c.id = wo.contractor_id AND c.org_id = wo.org_id'
+            : 'JOIN technicians t ON t.id = wo.technician_id AND t.org_id = wo.org_id';
         const alias = scope === 'contractor' ? 'c' : 't';
-        add('workorders', `SELECT COUNT(*) AS n FROM work_orders wo ${owner}
+        add(
+          'workorders',
+          'Review work order',
+          `wo.id, wo.status, wo.wo_no`,
+          (id) => workOrderPath(id, scope),
+          `FROM work_orders wo ${owner}
           WHERE wo.org_id = ? AND wo.deleted_at IS NULL AND ${alias}.portal_user_id = ? AND (${queue.sql})`,
-          [orgId, userId]);
+          [orgId, userId],
+        );
       }
     } else if (mayReviewAssignment(actor))
-      add('workorders', `SELECT COUNT(*) AS n FROM work_orders wo WHERE wo.org_id = ? AND wo.deleted_at IS NULL
-        AND ${requestDraft} AND wo.created_by <> ? AND ${contractorReady}`, [orgId, userId]);
+      add(
+        'workorders',
+        'Review assignment',
+        `wo.request_id, wo.wo_no`,
+        (id) => '/requests/' + id + '#review-assignment',
+        `FROM work_orders wo WHERE wo.org_id = ? AND wo.deleted_at IS NULL
+        AND ${requestDraft} AND wo.created_by <> ? AND ${contractorReady}`,
+        [orgId, userId],
+      );
   }
 
   if (scope === 'contractor' && has('quotes.view') && has('quotes.submit'))
-    add('rfqs', "SELECT COUNT(*) AS n FROM rfq_invitations i JOIN contractors c ON c.id = i.contractor_id AND c.org_id = i.org_id JOIN rfqs rq ON rq.id = i.rfq_id AND rq.org_id = i.org_id WHERE i.org_id = ? AND c.portal_user_id = ? AND i.status <> 'DECLINED' AND rq.status = 'OPEN' AND rq.released_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM quotes q WHERE q.rfq_id = rq.id AND q.contractor_id = c.id AND q.org_id = i.org_id AND q.status IN ('SUBMITTED','SELECTED'))", [orgId, userId]);
+    add(
+      'rfqs',
+      'Respond to RFQ',
+      `rq.id, rq.rfq_no`,
+      (id) => '/contractor/rfqs/' + id,
+      "FROM rfq_invitations i JOIN contractors c ON c.id = i.contractor_id AND c.org_id = i.org_id JOIN rfqs rq ON rq.id = i.rfq_id AND rq.org_id = i.org_id WHERE i.org_id = ? AND c.portal_user_id = ? AND i.status <> 'DECLINED' AND rq.status = 'OPEN' AND rq.released_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM quotes q WHERE q.rfq_id = rq.id AND q.contractor_id = c.id AND q.org_id = i.org_id AND q.status IN ('SUBMITTED','SELECTED'))",
+      [orgId, userId],
+    );
   else if (scope === 'org' && has('rfq.view')) {
     const conditions: string[] = [];
     const args: Array<string | number> = [orgId];
@@ -98,13 +157,24 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
       args.push(userId);
     }
     if (has('rfq.release')) {
-      conditions.push("(rq.status = 'OPEN' AND rq.submitted_at IS NOT NULL AND rq.released_at IS NULL AND rq.submitted_by <> ?)");
+      conditions.push(
+        "(rq.status = 'OPEN' AND rq.submitted_at IS NOT NULL AND rq.released_at IS NULL AND rq.submitted_by <> ?)",
+      );
       args.push(userId);
     }
     if (has('rfq.award') || has('quotes.select'))
-      conditions.push("(rq.status = 'OPEN' AND rq.released_at IS NOT NULL AND EXISTS (SELECT 1 FROM quotes q WHERE q.rfq_id = rq.id AND q.org_id = rq.org_id AND q.status IN ('SUBMITTED','SELECTED')))");
+      conditions.push(
+        "(rq.status = 'OPEN' AND rq.released_at IS NOT NULL AND EXISTS (SELECT 1 FROM quotes q WHERE q.rfq_id = rq.id AND q.org_id = rq.org_id AND q.status IN ('SUBMITTED','SELECTED')))",
+      );
     if (conditions.length)
-      add('rfqs', 'SELECT COUNT(*) AS n FROM rfqs rq WHERE rq.org_id = ? AND (' + conditions.join(' OR ') + ')', args);
+      add(
+        'rfqs',
+        'Review RFQ',
+        `rq.id, rq.rfq_no`,
+        (id) => '/rfqs/' + id,
+        'FROM rfqs rq WHERE rq.org_id = ? AND (' + conditions.join(' OR ') + ')',
+        args,
+      );
   }
 
   if (scope === 'org' && has('pm.view')) {
@@ -115,60 +185,160 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
       args.push(userId);
     }
     if (conditions.length)
-      add('maintenance', 'SELECT COUNT(*) AS n FROM pm_schedules p WHERE p.org_id = ? AND (' + conditions.join(' OR ') + ')', args);
+      add(
+        'maintenance',
+        'Activate schedule',
+        `p.id, p.name`,
+        (id) => '/pm/schedules/' + id,
+        'FROM pm_schedules p WHERE p.org_id = ? AND (' + conditions.join(' OR ') + ')',
+        args,
+      );
     if (has('pm.allocate'))
-      add('maintenance', "SELECT COUNT(*) AS n FROM pm_occurrences o WHERE o.org_id = ? AND o.due_date <= ? AND o.status IN ('SCHEDULED','NOTIFIED_1M','NOTIFIED_2W')", [orgId, today]);
+      add(
+        'maintenance',
+        'Allocate maintenance',
+        `o.id, (SELECT p.name FROM pm_schedules p WHERE p.org_id = o.org_id AND p.id = o.pm_schedule_id) || ' · ' || o.due_date`,
+        (id) => '/pm/occurrences/' + id,
+        "FROM pm_occurrences o WHERE o.org_id = ? AND o.due_date <= ? AND o.status IN ('SCHEDULED','NOTIFIED_1M','NOTIFIED_2W')",
+        [orgId, today],
+      );
   }
 
   if (scope === 'org' && has('lpo.view')) {
     const conditions: string[] = [];
     const args: Array<string | number> = [orgId];
     if (has('lpo.submit')) {
-      conditions.push("(l.status = 'OPEN' AND l.submitted_at IS NULL AND l.created_by = ? AND EXISTS (SELECT 1 FROM work_orders wo WHERE wo.lpo_id = l.id AND wo.org_id = l.org_id AND wo.deleted_at IS NULL))");
+      conditions.push(
+        "(l.status = 'OPEN' AND l.submitted_at IS NULL AND l.created_by = ? AND EXISTS (SELECT 1 FROM work_orders wo WHERE wo.lpo_id = l.id AND wo.org_id = l.org_id AND wo.deleted_at IS NULL))",
+      );
       args.push(userId);
     }
     if (has('lpo.approve')) {
-      conditions.push("(l.status = 'OPEN' AND l.submitted_at IS NOT NULL AND l.approved_at IS NULL AND COALESCE(l.submitted_by,l.created_by) <> ?)");
+      conditions.push(
+        "(l.status = 'OPEN' AND l.submitted_at IS NOT NULL AND l.approved_at IS NULL AND COALESCE(l.submitted_by,l.created_by) <> ?)",
+      );
       args.push(userId);
     }
-    if (has('lpo.issue')) conditions.push("(l.status = 'OPEN' AND l.approved_at IS NOT NULL AND l.issued_at IS NULL)");
+    if (has('lpo.issue'))
+      conditions.push("(l.status = 'OPEN' AND l.approved_at IS NOT NULL AND l.issued_at IS NULL)");
     if (conditions.length)
-      add('lpos', 'SELECT COUNT(*) AS n FROM lpos l WHERE l.org_id = ? AND (' + conditions.join(' OR ') + ')', args);
+      add(
+        'lpos',
+        'Review LPO',
+        `l.id, l.lpo_no`,
+        (id) => '/lpos/' + id,
+        'FROM lpos l WHERE l.org_id = ? AND (' + conditions.join(' OR ') + ')',
+        args,
+      );
   }
 
-  if (scope === 'station' && has('workorder.view') && (has('arrival.confirm') || has('jobcard.confirm')))
-    add('stationConfirmations', `SELECT COUNT(*) AS n FROM work_orders wo JOIN stations s ON s.id = wo.station_id AND s.org_id = wo.org_id WHERE wo.org_id = ? AND wo.deleted_at IS NULL AND s.station_manager_id = ? AND ((${pendingArrival} AND ? = 1) OR (wo.status = 'WORK_DONE_PENDING_CONFIRM' AND ? = 1))`, [orgId, userId, Number(has('arrival.confirm')), Number(has('jobcard.confirm'))]);
+  if (
+    scope === 'station' &&
+    has('workorder.view') &&
+    (has('arrival.confirm') || has('jobcard.confirm'))
+  )
+    add(
+      'stationConfirmations',
+      'Confirm site work',
+      `wo.id, wo.status, wo.wo_no`,
+      (id) => workOrderPath(id, scope),
+      `FROM work_orders wo JOIN stations s ON s.id = wo.station_id AND s.org_id = wo.org_id WHERE wo.org_id = ? AND wo.deleted_at IS NULL AND s.station_manager_id = ? AND ((${pendingArrival} AND ? = 1) OR (wo.status = 'WORK_DONE_PENDING_CONFIRM' AND ? = 1))`,
+      [orgId, userId, Number(has('arrival.confirm')), Number(has('jobcard.confirm'))],
+    );
 
   if (scope === 'org' && has('rfq.award'))
-    add('procurementApprovals', "SELECT COUNT(*) AS n FROM rfqs rq WHERE rq.org_id = ? AND rq.status = 'SENT_TO_PROCUREMENT' AND (rq.created_by <> ? OR ? = 1)", [orgId, userId, Number(actor.roles.includes('OWNER') || actor.roles.includes('ADMIN'))]);
+    add(
+      'procurementApprovals',
+      'Review procurement award',
+      `rq.id, rq.rfq_no`,
+      (id) => '/procurement/approvals?focus=' + id,
+      `FROM rfqs rq WHERE rq.org_id = ? AND rq.status = 'SENT_TO_PROCUREMENT'
+        AND (? = 1 OR (rq.created_by <> ? AND ${senderSql} IS NOT ?))`,
+      [
+        orgId,
+        Number(actor.roles.some((role) => alwaysApproveRoles.includes(role))),
+        userId,
+        userId,
+      ],
+    );
 
   if (scope === 'org' && has('cost.approve')) {
-    add('mileageApprovals', "SELECT COUNT(*) AS n FROM mileage_claims WHERE org_id = ? AND status = 'SUBMITTED'");
-    add('costApprovals', "SELECT COUNT(*) AS n FROM work_costs WHERE org_id = ? AND status IN ('PENDING_L1','PENDING_L2')");
+    add(
+      'mileageApprovals',
+      'Review mileage',
+      `id, (SELECT l.lpo_no FROM lpos l WHERE l.org_id = mileage_claims.org_id AND l.id = mileage_claims.lpo_id)`,
+      (id) => '/mileage/approvals?focus=' + id,
+      "FROM mileage_claims WHERE org_id = ? AND status = 'SUBMITTED'",
+    );
+    add(
+      'costApprovals',
+      'Review cost',
+      `wc.id, ${costLabel}`,
+      (id) => (has('cost.view') ? '/costs/' + id : '/costs/approvals?focus=' + id),
+      "FROM work_costs wc WHERE wc.org_id = ? AND wc.status IN ('PENDING_L1','PENDING_L2')",
+    );
   }
 
   if (scope === 'org' && (has('bill.approve.engineering') || has('bill.approve.finance'))) {
     const statuses: string[] = [];
     if (has('bill.approve.engineering')) statuses.push("'PENDING_L1_ENG'", "'PENDING_L2_ENG_MGR'");
     if (has('bill.approve.finance')) statuses.push("'PENDING_L3_FC'");
-    add('billApprovals', 'SELECT COUNT(*) AS n FROM bills WHERE org_id = ? AND status IN (' + statuses.join(',') + ')');
+    add(
+      'billApprovals',
+      'Review bill',
+      `id, bill_no`,
+      (id) => (has('bill.view') ? '/bills/' + id : '/bills/approvals?focus=' + id),
+      'FROM bills WHERE org_id = ? AND status IN (' + statuses.join(',') + ')',
+    );
   }
 
   if (scope === 'contractor') {
     if (has('cost.view') && has('cost.submit'))
-      add('costs', "SELECT COUNT(*) AS n FROM work_costs wc JOIN contractors c ON c.id = wc.contractor_id AND c.org_id = wc.org_id WHERE wc.org_id = ? AND c.portal_user_id = ? AND wc.status IN ('DRAFT','RECALLED')", [orgId, userId]);
+      add(
+        'costs',
+        'Submit cost',
+        `wc.id, ${costLabel}`,
+        (id) => '/costs/' + id,
+        "FROM work_costs wc JOIN contractors c ON c.id = wc.contractor_id AND c.org_id = wc.org_id WHERE wc.org_id = ? AND c.portal_user_id = ? AND wc.status IN ('DRAFT','RECALLED')",
+        [orgId, userId],
+      );
     if (has('cost.view') && has('cost.create'))
-      add('costs', "SELECT COUNT(*) AS n FROM work_orders wo JOIN contractors c ON c.id = wo.contractor_id AND c.org_id = wo.org_id WHERE wo.org_id = ? AND wo.deleted_at IS NULL AND wo.status = 'CLOSED' AND c.portal_user_id = ? AND NOT EXISTS (SELECT 1 FROM work_costs wc WHERE wc.work_order_id = wo.id AND wc.org_id = wo.org_id AND wc.status <> 'REJECTED')", [orgId, userId]);
+      add(
+        'costs',
+        'Raise cost',
+        `wo.id, wo.wo_no`,
+        (id) => '/contractor/costs?workorder=' + id,
+        "FROM work_orders wo JOIN contractors c ON c.id = wo.contractor_id AND c.org_id = wo.org_id WHERE wo.org_id = ? AND wo.deleted_at IS NULL AND wo.status = 'CLOSED' AND c.portal_user_id = ? AND NOT EXISTS (SELECT 1 FROM work_costs wc WHERE wc.work_order_id = wo.id AND wc.org_id = wo.org_id AND wc.status <> 'REJECTED')",
+        [orgId, userId],
+      );
     if (has('bill.view') && has('bill.submit'))
-      add('bills', "SELECT COUNT(*) AS n FROM bills b JOIN contractors c ON c.id = b.contractor_id AND c.org_id = b.org_id WHERE b.org_id = ? AND c.portal_user_id = ? AND b.status = 'DRAFT'", [orgId, userId]);
+      add(
+        'bills',
+        'Submit bill',
+        `b.id, b.bill_no`,
+        (id) => '/bills/' + id,
+        "FROM bills b JOIN contractors c ON c.id = b.contractor_id AND c.org_id = b.org_id WHERE b.org_id = ? AND c.portal_user_id = ? AND b.status = 'DRAFT'",
+        [orgId, userId],
+      );
   }
 
   if (scope === 'org' && has('payment.record'))
-    add('payments', "SELECT COUNT(*) AS n FROM bills b WHERE b.org_id = ? AND b.status = 'APPROVED_READY_FOR_PAYMENT' AND b.total_minor > (SELECT COALESCE(SUM(p.amount_minor),0) FROM payments p WHERE p.org_id = b.org_id AND p.bill_id = b.id AND p.status <> 'REVERSED') AND NOT EXISTS (SELECT 1 FROM bill_approvals a WHERE a.org_id = b.org_id AND a.bill_id = b.id AND a.level = 3 AND a.decision = 'APPROVED' AND a.approver_id = ?)", [orgId, userId]);
+    add(
+      'payments',
+      'Record payment',
+      `b.id, b.bill_no`,
+      (id) => '/payments?focus=' + id,
+      "FROM bills b WHERE b.org_id = ? AND b.status = 'APPROVED_READY_FOR_PAYMENT' AND b.total_minor > (SELECT COALESCE(SUM(p.amount_minor),0) FROM payments p WHERE p.org_id = b.org_id AND p.bill_id = b.id AND p.status <> 'REVERSED') AND NOT EXISTS (SELECT 1 FROM bill_approvals a WHERE a.org_id = b.org_id AND a.bill_id = b.id AND a.level = 3 AND a.decision = 'APPROVED' AND a.approver_id = ?)",
+      [orgId, userId],
+    );
 
   // Transfer counts represent the next action, not an unread notification.
-  if (has('assets.transfer.request') || has('assets.transfer.approve') ||
-      has('assets.transfer.dispatch') || has('assets.transfer.receive')) {
+  if (
+    has('assets.transfer.request') ||
+    has('assets.transfer.approve') ||
+    has('assets.transfer.dispatch') ||
+    has('assets.transfer.receive')
+  ) {
     const clauses: string[] = [];
     const args: Array<string | number> = [orgId];
     if (scope === 'org') {
@@ -187,15 +357,24 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
         args.push(userId);
       }
       if (has('assets.transfer.receive')) {
-        clauses.push("(tr.status = 'DISPATCHED' AND ts.station_manager_id = ? AND tr.dispatched_by <> ?)");
+        clauses.push(
+          "(tr.status = 'DISPATCHED' AND ts.station_manager_id = ? AND tr.dispatched_by <> ?)",
+        );
         args.push(userId, userId);
       }
     }
     if (clauses.length)
-      add('assetTransfers', `SELECT COUNT(*) AS n FROM asset_transfers tr
+      add(
+        'assetTransfers',
+        'Review asset transfer',
+        `tr.id, (SELECT a.tag FROM assets a WHERE a.org_id = tr.org_id AND a.id = tr.asset_id) || ' · ' || fs.name || ' → ' || ts.name`,
+        (id) => '/admin/assets/transfers/' + id,
+        `FROM asset_transfers tr
         JOIN stations fs ON fs.id = tr.from_station_id AND fs.org_id = tr.org_id
         JOIN stations ts ON ts.id = tr.to_station_id AND ts.org_id = tr.org_id
-        WHERE tr.org_id = ? AND (${clauses.join(' OR ')})`, args);
+        WHERE tr.org_id = ? AND (${clauses.join(' OR ')})`,
+        args,
+      );
   }
 
   return statements;
@@ -209,11 +388,45 @@ export async function getPendingNavigationCounts(
 ): Promise<PendingNavCounts> {
   const plan = pendingNavigationPlan(actor, today);
   if (!plan.length) return {};
-  const results = await db.batch(plan.map(({ sql, args }) => ({ sql, args })), 'read');
+  const results = await db.batch(
+    plan.map(({ sql, args }) => ({ sql, args })),
+    'read',
+  );
   const counts: PendingNavCounts = {};
   for (let i = 0; i < plan.length; i++) {
     const n = Number(results[i]?.rows[0]?.n ?? 0);
     if (Number.isSafeInteger(n) && n > 0) counts[plan[i].key] = (counts[plan[i].key] ?? 0) + n;
   }
   return counts;
+}
+
+function workAction(key: PendingNavKey, status: string, fallback: string) {
+  if (key === 'stationConfirmations')
+    return status === 'TECH_ACCEPTED' ? 'Confirm arrival' : 'Review completed work';
+  if (key === 'workorders') {
+    if (status === 'CONTRACTOR_NOTIFIED') return 'Respond to work order';
+    if (status === 'CONTRACTOR_ACCEPTED') return 'Assign technician';
+    if (status === 'TECH_ASSIGNED') return 'Review assigned job';
+    if (status === 'TECH_ACCEPTED') return 'Request arrival confirmation';
+    if (status === 'IN_PROGRESS') return 'Complete job';
+  }
+  return fallback;
+}
+
+export async function getPendingActions(db: Client, actor: PendingNavActor, today: string) {
+  const plan = pendingNavigationPlan(actor, today);
+  if (!plan.length) return [];
+  const results = await db.batch(
+    plan.map(({ recordsSql, args }) => ({ sql: recordsSql, args })),
+    'read',
+  );
+  return results.flatMap(({ rows }, i) => {
+    const { key, action, path } = plan[i];
+    return rows.map((row) => ({
+      key,
+      action: workAction(key, String(row.status), action),
+      label: String(row.label ?? row[0]),
+      href: path(encodeURIComponent(String(row[0]))),
+    }));
+  });
 }
