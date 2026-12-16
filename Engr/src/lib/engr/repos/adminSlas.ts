@@ -1,9 +1,10 @@
 /**
  * SLAs admin. Org-scoped reads and writes; every write records an audit_logs
  * row. The name is user-supplied and unique per org, so a clash returns a
- * conflict rather than throwing. An SLA sets response and resolution targets.
+ * conflict rather than throwing. An SLA sets response, technician assignment and resolution targets.
  */
 import type { Client } from '@libsql/client/web';
+import type { SqlExecutor } from '../notify.ts';
 
 const newId = (): string => crypto.randomUUID().replace(/-/g, '');
 
@@ -17,6 +18,7 @@ export type AdminResult =
   | { ok: false; code: 'conflict' | 'invalid' | 'not_found'; message: string };
 
 export interface SlaRow {
+  assignmentHours: number | null;
   id: string;
   name: string;
   responseHours: number | null;
@@ -25,6 +27,7 @@ export interface SlaRow {
 }
 
 export interface SlaDetail {
+  assignmentHours: number | null;
   id: string;
   name: string;
   responseHours: number | null;
@@ -33,15 +36,38 @@ export interface SlaDetail {
 }
 
 export interface SlaInput {
+  assignmentHours?: number | null;
   name: string;
   responseHours: number | null;
   resolutionHours: number | null;
   isDefault: boolean;
 }
 
+// Existing settings hold optional per-SLA assignment targets separately from response times.
+export const assignmentKey = 'sla_assignment_hours:';
+const target = `(SELECT value_json FROM org_settings os WHERE os.org_id = slas.org_id
+  AND os.key = '${assignmentKey}' || slas.id) AS assignment_hours`;
+
+async function saveTarget(tx: SqlExecutor, orgId: string, slaId: string, hours?: number | null) {
+  if (hours === undefined) return;
+  const key = assignmentKey + slaId;
+  if (hours === null) {
+    await tx.execute({
+      sql: 'DELETE FROM org_settings WHERE org_id = ? AND key = ?',
+      args: [orgId, key],
+    });
+  } else {
+    await tx.execute({
+      sql: `INSERT INTO org_settings (org_id, key, value_json) VALUES (?, ?, ?)
+        ON CONFLICT(org_id, key) DO UPDATE SET value_json = excluded.value_json, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+      args: [orgId, key, JSON.stringify(hours)],
+    });
+  }
+}
+
 export async function listSlasAdmin(db: Client, orgId: string): Promise<SlaRow[]> {
   const res = await db.execute({
-    sql: `SELECT id, name, response_hours, resolution_hours, is_default
+    sql: `SELECT id, name, response_hours, resolution_hours, is_default, ${target}
             FROM slas
            WHERE org_id = ?
         ORDER BY name`,
@@ -50,6 +76,7 @@ export async function listSlasAdmin(db: Client, orgId: string): Promise<SlaRow[]
   return res.rows.map((r) => ({
     id: String(r.id),
     name: String(r.name),
+    assignmentHours: r.assignment_hours == null ? null : Number(r.assignment_hours),
     responseHours: r.response_hours === null ? null : Number(r.response_hours),
     resolutionHours: r.resolution_hours === null ? null : Number(r.resolution_hours),
     isDefault: Number(r.is_default) === 1,
@@ -58,7 +85,7 @@ export async function listSlasAdmin(db: Client, orgId: string): Promise<SlaRow[]
 
 export async function getSla(db: Client, orgId: string, id: string): Promise<SlaDetail | null> {
   const res = await db.execute({
-    sql: `SELECT id, name, response_hours, resolution_hours, is_default
+    sql: `SELECT id, name, response_hours, resolution_hours, is_default, ${target}
             FROM slas WHERE id = ? AND org_id = ? LIMIT 1`,
     args: [id, orgId],
   });
@@ -67,6 +94,7 @@ export async function getSla(db: Client, orgId: string, id: string): Promise<Sla
   return {
     id: String(row.id),
     name: String(row.name),
+    assignmentHours: row.assignment_hours == null ? null : Number(row.assignment_hours),
     responseHours: row.response_hours === null ? null : Number(row.response_hours),
     resolutionHours: row.resolution_hours === null ? null : Number(row.resolution_hours),
     isDefault: Number(row.is_default) === 1,
@@ -78,6 +106,11 @@ function validHours(value: number | null): boolean {
 }
 
 function validate(input: SlaInput): string | null {
+  if (
+    input.assignmentHours != null &&
+    (!Number.isSafeInteger(input.assignmentHours) || input.assignmentHours <= 0)
+  )
+    return 'Assignment hours must be a positive whole number.';
   if (!input.name) return 'A name is required.';
   if (!validHours(input.responseHours)) return 'Response hours must be zero or more.';
   if (!validHours(input.resolutionHours)) return 'Resolution hours must be zero or more.';
@@ -106,6 +139,7 @@ export async function createSla(
         input.isDefault ? 1 : 0,
       ],
     });
+    await saveTarget(tx, ctx.orgId, id, input.assignmentHours);
     await tx.execute({
       sql: `INSERT INTO audit_logs (org_id, actor_user_id, action, entity_type, entity_id, after_json)
             VALUES (?, ?, 'slas.create', 'sla', ?, ?)`,
@@ -113,7 +147,11 @@ export async function createSla(
         ctx.orgId,
         ctx.userId,
         id,
-        JSON.stringify({ name: input.name, isDefault: input.isDefault }),
+        JSON.stringify({
+          name: input.name,
+          isDefault: input.isDefault,
+          assignmentHours: input.assignmentHours,
+        }),
       ],
     });
     await tx.commit();
@@ -153,6 +191,7 @@ export async function updateSla(
       await tx.rollback();
       return { ok: false, code: 'not_found', message: 'That SLA was not found.' };
     }
+    await saveTarget(tx, ctx.orgId, id, input.assignmentHours);
     await tx.execute({
       sql: `INSERT INTO audit_logs (org_id, actor_user_id, action, entity_type, entity_id, after_json)
             VALUES (?, ?, 'slas.update', 'sla', ?, ?)`,
@@ -160,7 +199,11 @@ export async function updateSla(
         ctx.orgId,
         ctx.userId,
         id,
-        JSON.stringify({ name: input.name, isDefault: input.isDefault }),
+        JSON.stringify({
+          name: input.name,
+          isDefault: input.isDefault,
+          assignmentHours: input.assignmentHours,
+        }),
       ],
     });
     await tx.commit();

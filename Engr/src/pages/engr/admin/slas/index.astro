@@ -28,7 +28,7 @@ if (allowed) {
   <div class="engr-adminbar">
     <div>
       <h1>SLAs</h1>
-      <p class="engr-lead">Response and resolution targets for work.</p>
+      <p class="engr-lead">Response, technician assignment and resolution targets.</p>
     </div>
     {
       canManage && (
@@ -74,6 +74,7 @@ if (allowed) {
             <tr>
               <th scope="col">Name</th>
               <th scope="col">Response (hrs)</th>
+              <th scope="col">Assignment (hrs)</th>
               <th scope="col">Resolution (hrs)</th>
               <th scope="col">Default</th>
             </tr>
@@ -83,6 +84,7 @@ if (allowed) {
               <tr>
                 <td>{canManage ? <a href={`/admin/slas/${r.id}`}>{r.name}</a> : r.name}</td>
                 <td>{r.responseHours ?? 'Not set'}</td>
+                <td>{r.assignmentHours ?? 'Not set'}</td>
                 <td>{r.resolutionHours ?? 'Not set'}</td>
                 <td>{r.isDefault ? 'Yes' : 'No'}</td>
               </tr>

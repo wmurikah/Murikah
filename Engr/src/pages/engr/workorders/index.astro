@@ -15,6 +15,7 @@ import {
   type WorkOrderListRow,
 } from '@engr/repos/workOrders';
 import { can } from '@engr/auth/rbac';
+import { workStatus } from '@engr/workOrderGuidance';
 import { mayReviewAssignment } from '@engr/repos/workOrderQueues';
 import { actorDataScope } from '@engr/auth/dataScope';
 
@@ -29,9 +30,10 @@ const approvals = canReview && Astro.url.searchParams.get('queue') === 'assignme
 const status = Astro.url.searchParams.get('status') ?? undefined;
 const station = Astro.url.searchParams.get('station') ?? undefined;
 const openOnly = Astro.url.searchParams.get('scope') === 'open' && actorDataScope(engr.roles) === 'org';
-const filtered = Boolean(status || station || openOnly);
+const assignmentsOverdue = Astro.url.searchParams.get('queue') === 'overdue';
+const filtered = Boolean(status || station || openOnly || assignmentsOverdue);
 const statusLabel = status
-  ? status.charAt(0).toUpperCase() + status.slice(1).toLowerCase().replace(/_/g, ' ')
+  ? workStatus(status)
   : null;
 
 let rows: WorkOrderListRow[] = [];
@@ -48,6 +50,9 @@ if (allowed) {
     rows = await listForEngineer(db, engr.orgId, status, station, approvals ? engr.userId : undefined, openOnly);
   }
 }
+const now = Date.now();
+const overdue = rows.filter(row => row.assignmentDueAt && Date.parse(row.assignmentDueAt) < now);
+if (assignmentsOverdue) rows = overdue;
 ---
 
 <EngrLayout title="Work orders">
@@ -56,6 +61,9 @@ if (allowed) {
       <h1>Work orders</h1>
       <p class="engr-lead">{approvals ? 'Request drafts ready for your approval.' : 'Work orders you can access.'}</p>
     </div>
+    {!filtered && !approvals && overdue.length > 0 && (
+      <a href="/workorders?queue=overdue" class="engr-btn engr-btn--secondary">Overdue assignments ({overdue.length})</a>
+    )}
     {canReview && !approvals && <ActionQueueLink href="/workorders?queue=assignments" label="Awaiting manager approval" countKeys={['workorders']} />}
     {approvals && <a class="engr-btn engr-btn--secondary" href="/workorders">All work orders</a>}
     {canConfirm && <ActionQueueLink href="/station/confirmations" label="Station confirmations" countKeys={['stationConfirmations']} />}
@@ -65,7 +73,7 @@ if (allowed) {
     filtered && (
       <p class="engr-filterbar">
         <span>
-          {openOnly ? 'Open work orders' : 'All stages'}{statusLabel ? ` to ${statusLabel}` : ''}
+          {assignmentsOverdue ? 'Overdue assignments' : openOnly ? 'Open work orders' : 'All stages'}{statusLabel ? ` to ${statusLabel}` : ''}
           {station ? ' at one location' : ''}
         </span>
         <a href="/workorders">Clear filter</a>

@@ -14,7 +14,6 @@ import {
   readBody,
   str,
   wantsJson,
-  redirectResponse,
   finishTransition,
 } from '@engr/workflow/respond';
 
@@ -23,36 +22,11 @@ export const POST: APIRoute = async ({ request, locals, params }) => {
   if (!engr) return jsonResponse({ error: 'unauthorised' }, 401);
   const id = params.id;
   if (!id) return jsonResponse({ error: 'invalid' }, 400);
-  const back = `/contractor/workorders/${id}`;
+  const back = `/contractor/workorders/${encodeURIComponent(id)}`;
 
   const body = await readBody(request);
   const technicianId = str(body.technician_id).trim();
   const db = await getDb(getEngrEnv(), locals);
-
-  // The technician must belong to this work order's contractor, in this org.
-  const woRow = await db.execute({
-    sql: `SELECT contractor_id FROM work_orders WHERE id = ? AND org_id = ? LIMIT 1`,
-    args: [id, engr.orgId],
-  });
-  const contractorId = woRow.rows[0]?.contractor_id;
-  let valid = false;
-  if (technicianId && contractorId != null) {
-    const tech = await db.execute({
-      sql: `SELECT 1 FROM technicians
-             WHERE id = ? AND org_id = ? AND contractor_id = ? AND deleted_at IS NULL AND status = 'ACTIVE'
-             LIMIT 1`,
-      args: [technicianId, engr.orgId, String(contractorId)],
-    });
-    valid = tech.rows.length > 0;
-  }
-  if (!valid) {
-    return wantsJson(request)
-      ? jsonResponse(
-          { ok: false, error: 'invalid', message: 'Choose a technician from your team.' },
-          422,
-        )
-      : redirectResponse(request, back, 'error=invalid');
-  }
 
   const result = await applyTransition(
     db,
@@ -61,5 +35,9 @@ export const POST: APIRoute = async ({ request, locals, params }) => {
     WO_ACTION.assign_technician,
     { technicianId },
   );
+  if (!wantsJson(request)) {
+    const query = result.ok ? '' : '?error=' + (result.code === 'invalid' ? 'technician' : result.code);
+    return new Response(null, { status: 303, headers: { location: back + query } });
+  }
   return finishTransition(request, result, db, engr.orgId, id, back);
 };

@@ -3,6 +3,8 @@
 import ContractorDecision from './ContractorDecision.astro';
 import type { WorkOrderListRow } from '@engr/repos/workOrders';
 import { assignmentReview } from '@engr/repos/workOrderQueues';
+import { assignmentDeadline, technicianLabel, workStatus } from '@engr/workOrderGuidance';
+import { actorDataScope } from '@engr/auth/dataScope';
 import { shortDate } from '@engr/format';
 interface Props {
   rows: WorkOrderListRow[];
@@ -20,6 +22,10 @@ const {
   stationArrivals = false,
   stationClosures = false,
 } = Astro.props;
+const actor = Astro.locals.engr!;
+const contractor = actorDataScope(actor.roles) === 'contractor';
+const canAssign = contractor && actor.perms.includes('workorder.assign_technician');
+const now = Date.now();
 ---
 
 {
@@ -56,7 +62,9 @@ const {
         </thead>
         <tbody>
           {rows.map((r) => {
-            const review = assignmentReview(Astro.locals.engr!, r.draft);
+            const review = assignmentReview(actor, r.draft);
+            const deadline = assignmentDeadline(r, now);
+            const technician = technicianLabel(r);
             const pendingReview = stationClosures && r.status === 'WORK_DONE_PENDING_CONFIRM';
             const next = pendingReview
               ? 'Review work'
@@ -64,20 +72,16 @@ const {
                 ? 'Confirm arrival'
                 : basePath === '/technician/workorders' &&
                     r.status === 'IN_PROGRESS' &&
-                    Astro.locals.engr?.perms.includes('jobcard.submit')
+                    actor.perms.includes('jobcard.submit')
                   ? 'Complete job'
-                  : basePath === '/contractor/workorders' &&
-                      r.status === 'CONTRACTOR_ACCEPTED' &&
-                      Astro.locals.engr?.perms.includes('workorder.assign_technician')
-                    ? 'Assign technician'
-                    : null;
+                  : null;
             const label = review
               ? 'Awaiting manager approval'
               : stationArrivals && r.status === 'TECH_ACCEPTED'
                 ? r.arrivalPending
                   ? 'Arrival to confirm'
                   : 'Waiting for technician'
-                : r.status.charAt(0) + r.status.slice(1).toLowerCase().replaceAll('_', ' ');
+                : workStatus(r.status);
             return (
               <tr>
                 <td data-filter-value={r.woNo}>
@@ -90,12 +94,22 @@ const {
                 <td class="engr-wrap">{r.scope ?? 'Not recorded'}</td>
                 <td>{r.priority ?? 'Not set'}</td>
                 <td class="engr-col-mid">{r.contractorName ?? 'Unassigned'}</td>
-                <td class="engr-col-mid">{r.technicianName ?? 'Unassigned'}</td>
+                <td data-filter-value={technician}>{technician}</td>
                 <td class="engr-col-lo engr-num">{shortDate(r.createdAt)}</td>
-                <td>
-                  <span class="engr-status">{label}</span>
+                <td data-filter-value={label}>
+                  <span>
+                    <span class="engr-status">{label}</span>
+                    {deadline && <small data-search-text class:list={['assignment-note', { overdue: deadline.overdue }]}>{deadline.text}</small>}
+                  </span>
                 </td>
                 <td class="engr-row-actions">
+                  {canAssign && r.status === 'CONTRACTOR_ACCEPTED' && (
+                    <a class="engr-btn engr-btn--primary assign-button"
+                      href={`/contractor/workorders/${r.id}#assign-technician`}
+                      aria-label={`Assign technician for ${r.woNo}`}>Assign technician</a>
+                  )}
+                  {contractor && r.status === 'CONTRACTOR_ACCEPTED' && !canAssign &&
+                    <span>Ask an administrator for assignment access.</span>}
                   {review?.href && (
                     <div>
                       <a class="engr-record-link" href={review.href}>
@@ -125,3 +139,14 @@ const {
     </div>
   )
 }
+
+<style>
+  .engr-table a.assign-button {
+    display: inline-flex;
+    min-height: 44px;
+    white-space: nowrap;
+    color: var(--engr-on-navy);
+  }
+  .assignment-note { display: block; margin-top: .2rem; }
+  .overdue { color: #982c1c; font-weight: 650; }
+</style>

@@ -2,6 +2,7 @@
  * Technicians admin. Org-scoped reads and writes; every write records an
  * audit_logs row. A technician always belongs to a contractor. Soft-deletable.
  */
+import { technicianReady } from './techniciansPick.ts';
 import type { Client } from '@libsql/client/web';
 
 const newId = (): string => crypto.randomUUID().replace(/-/g, '');
@@ -23,6 +24,7 @@ export interface TechnicianAdminCtx {
 }
 
 export interface TechnicianRow {
+  ready: boolean;
   id: string;
   fullName: string;
   contractorName: string;
@@ -55,16 +57,17 @@ export async function listTechniciansAdmin(
   contractorId?: string,
 ): Promise<TechnicianRow[]> {
   const res = await db.execute({
-    sql: `SELECT t.id, t.full_name, t.phone, t.status,
+    sql: `SELECT t.id, t.full_name, t.phone, t.status, (${technicianReady}) AS ready,
                  c.name AS contractor_name
             FROM technicians t
-            JOIN contractors c ON c.id = t.contractor_id
+            JOIN contractors c ON c.id = t.contractor_id AND c.org_id = t.org_id
            WHERE t.org_id = ? AND t.deleted_at IS NULL
              AND (? IS NULL OR t.contractor_id = ?)
         ORDER BY t.full_name`,
     args: [orgId, contractorId ?? null, contractorId ?? null],
   });
   return res.rows.map((r) => ({
+    ready: Number(r.ready) === 1,
     id: String(r.id),
     fullName: String(r.full_name),
     contractorName: String(r.contractor_name),

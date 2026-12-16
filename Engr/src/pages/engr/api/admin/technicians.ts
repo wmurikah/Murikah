@@ -54,6 +54,10 @@ export const POST: APIRoute = async ({ request, locals }) => {
     : await createTechnician(db, ctx, input);
 
   if (result.ok) {
+    const order = str(body.order);
+    if (!wantsJson(request) && !id && contractorScope && /^[a-zA-Z0-9_-]+$/.test(order)) {
+      return seeOther(`/contractor/workorders/${order}#assign-technician`);
+    }
     return wantsJson(request)
       ? jsonResponse({ ok: true, id: result.id }, id ? 200 : 201)
       : seeOther('/admin/technicians?saved=1');

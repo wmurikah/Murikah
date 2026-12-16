@@ -23,6 +23,9 @@ if (allowed) {
 ---
 
 <EngrLayout title="My work orders">
+  {allowed && Astro.url.searchParams.get('declined') === '1' && (
+    <p class="engr-notice" role="status">Assignment declined. The contractor can now choose another technician.</p>
+  )}
   <div class="engr-page-head">
     <div>
       <h1>My work orders</h1>

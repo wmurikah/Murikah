@@ -36,7 +36,7 @@ if (allowed && id) {
         technicianPortalUserId: wo.technicianPortalUserId,
       },
     );
-    if (wo.contractorId) {
+    if (wo.contractorId && actions.includes('assign_technician')) {
       technicians = await listTechniciansForContractor(db, engr.orgId, wo.contractorId);
     }
   }

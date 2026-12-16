@@ -6,6 +6,9 @@
  * transition is genuinely allowed. Each panel posts to its endpoint and the
  * screen re-renders with the new state.
  */
+import { assignmentDeadline, nextStep, technicianLabel, workStatus } from '@engr/workOrderGuidance';
+import { historyTime } from '@engr/workHistory';
+import { mayRemind, reminderState } from '@engr/workflow/assignmentReminder';
 import WorkOrderTimeline from './WorkOrderTimeline.astro';
 import type { WorkOrderDetail } from '@engr/repos/workOrders';
 import type { WoAction } from '@engr/workflow/workOrderState';
@@ -48,11 +51,13 @@ const has = (action: WoAction) => actions.includes(action);
 const api = `/api/workorders/${wo.id}`;
 const actor = Astro.locals.engr!;
 const review = assignmentReview(actor, wo.draft);
-const waitingForTechnician =
-  wo.status === 'TECH_ACCEPTED' &&
-  !wo.arrivalPending &&
-  actor.perms.includes('arrival.confirm') &&
-  (actor.userId === wo.stationManagerId || actor.perms.includes('workorder.close'));
+const [owner, instruction] = nextStep(wo);
+const deadline = assignmentDeadline(wo);
+const reminder = wo.status === 'CONTRACTOR_ACCEPTED' && mayRemind(actor)
+  ? await reminderState(await getDb(getEngrEnv(), Astro.locals), actor, wo.id)
+  : null;
+const reminderResult = Astro.url.searchParams.get('reminder');
+const canManageTeam = actor.perms.includes('technicians.manage');
 const canUpload = canUploadJobCard(wo, actor);
 const jobCardFiles = actor.perms.includes('jobcard.view')
   ? await listJobCardFiles(await getDb(getEngrEnv(), Astro.locals), actor.orgId, wo.id)
@@ -60,7 +65,9 @@ const jobCardFiles = actor.perms.includes('jobcard.view')
 const pin = stationMapUrl(wo);
 const reviewing = has('confirm_closure') || has('reopen');
 const errorMessage =
-  errorCode === 'arrival_unavailable'
+  errorCode === 'technician'
+    ? 'That technician is unavailable. Choose an active member of your team with a linked Technician account.'
+    : errorCode === 'arrival_unavailable'
     ? 'There is no pending arrival to confirm. The technician may still need to request it, or it has already been handled.'
     : errorCode
       ? errorCode === 'attachment'
@@ -106,6 +113,7 @@ const errorMessage =
   review && (
     <section class="engr-panel">
       <h2>Awaiting manager approval</h2>
+      <p>An engineering manager must review the proposed contractor and release this order.</p>
       {review.creator && (
         <p>
           You prepared this draft. Another manager must approve it before the contractor is
@@ -128,21 +136,13 @@ const errorMessage =
     </section>
   )
 }
-{
-  waitingForTechnician && (
-    <p class="engr-panel">
-      Waiting for the technician to submit the safety analysis and request arrival confirmation.
-    </p>
-  )
-}
-
 <p class="engr-meta">
   {
     !review && (
       <span>
         Status{' '}
         <strong>
-          {wo.status.charAt(0) + wo.status.slice(1).toLowerCase().replaceAll('_', ' ')}
+          {workStatus(wo.status)}
         </strong>
       </span>
     )
@@ -156,7 +156,7 @@ const errorMessage =
   }
   <span>Location <strong>{wo.stationName}</strong></span>
   <span>Contractor <strong>{wo.contractorName ?? 'Unassigned'}</strong></span>
-  <span>Technician <strong>{wo.technicianName ?? 'Unassigned'}</strong></span>
+  <span>Technician <strong>{technicianLabel(wo)}</strong></span>
   {
     wo.slaName && (
       <span>
@@ -172,6 +172,75 @@ const errorMessage =
     )
   }
 </p>
+
+{
+  !review && (
+    <section class="engr-panel" aria-label="Work order progress">
+      <h2>{['CLOSED', 'CANCELLED'].includes(wo.status) ? owner : `Next step · ${owner}`}</h2>
+      <p>{has('assign_technician') ? 'Choose a technician below to send the assignment for acceptance.' : instruction}</p>
+      {wo.status === 'CONTRACTOR_ACCEPTED' && (
+        <p class:list={[{ overdue: deadline?.overdue }]}>
+          {deadline?.text ?? (wo.contractorAcceptedAt ? 'No assignment target set.' : 'Assignment deadline unavailable.')}
+        </p>
+      )}
+      {wo.status === 'CONTRACTOR_ACCEPTED' && wo.contractorPortalUserId === actor.userId &&
+        !has('assign_technician') && <p>Ask an administrator for permission to assign technicians.</p>}
+      {reminderResult === 'conflict' && <p role="alert">This order changed. Check the current assignment before sending a reminder.</p>}
+      {reminder?.code === 'ready' && (
+        <form class="engr-actionbar" method="post" action={`${api}/assignment-reminder`}>
+          <input type="hidden" name="contractor_id" value={reminder.recipient} />
+          <button class="engr-btn engr-btn--secondary" type="submit">Remind {reminder.name} to assign a technician</button>
+        </form>
+      )}
+      {reminder?.code === 'blocked' && (
+        <p role="alert">Reminder unavailable. Ask an administrator to check the contractor’s active portal account and assignment permissions.</p>
+      )}
+      {reminder?.code === 'recent' && (
+        <p class="engr-notice" role="status">
+          {reminderResult === 'queued' ? 'Reminder queued.' : 'A reminder was already queued.'}
+          {' '}You can send another after {historyTime(reminder.retry)?.local}.
+        </p>
+      )}
+    </section>
+  )
+}
+
+{
+  has('assign_technician') && (
+    <section id="assign-technician" tabindex="-1" class="engr-panel" style="scroll-margin-top:5rem">
+      <h2>Assign a technician</h2>
+      {technicians.length === 0 ? (
+        <>
+          <p>No technician is ready for assignment. Each technician needs an active record on your team and a linked, active Technician account.</p>
+          {canManageTeam ? (
+            <div class="engr-actionbar">
+              <a class="engr-btn engr-btn--primary" href={`/admin/technicians/new?order=${encodeURIComponent(wo.id)}`}>Add technician</a>
+              {actor.perms.includes('technicians.view') && <a class="engr-link" href="/admin/technicians">Check existing technicians</a>}
+            </div>
+          ) : <p>Ask an administrator to add or link a technician, then reopen this order.</p>}
+        </>
+      ) : (
+        <form method="post" action={`${api}/assign-technician`} class="engr-form">
+          <div class="engr-field">
+            <label for="technician">Technician</label>
+            <p class="engr-field__hint">Only active team members with a linked Technician account appear here.</p>
+            <select id="technician" class="engr-select" name="technician_id" required>
+              <option value="">Choose a technician</option>
+              {technicians.map((t) => (
+                <option value={t.id}>{t.name}</option>
+              ))}
+            </select>
+          </div>
+          <div class="engr-actionbar">
+            <button type="submit" class="engr-btn engr-btn--primary">
+              Assign technician
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  )
+}
 
 {
   (jsa?.submittedAt || arrival) && (
@@ -463,34 +532,6 @@ const errorMessage =
 <WorkOrderTimeline wo={wo} />
 
 {
-  has('assign_technician') && (
-    <div class="engr-panel">
-      <h2>Assign a technician</h2>
-      {technicians.length === 0 ? (
-        <p class="engr-empty">No active technicians are on your team yet.</p>
-      ) : (
-        <form method="post" action={`${api}/assign-technician`} class="engr-form">
-          <div class="engr-field">
-            <label for="technician">Technician</label>
-            <select id="technician" class="engr-select" name="technician_id" required>
-              <option value="">Choose a technician</option>
-              {technicians.map((t) => (
-                <option value={t.id}>{t.name}</option>
-              ))}
-            </select>
-          </div>
-          <div class="engr-actionbar">
-            <button type="submit" class="engr-btn engr-btn--primary">
-              Assign technician
-            </button>
-          </div>
-        </form>
-      )}
-    </div>
-  )
-}
-
-{
   (has('technician_accept') || has('technician_reject')) && (
     <div class="engr-panel">
       <h2>Your assignment</h2>
@@ -662,3 +703,7 @@ const errorMessage =
     }
   });
 </script>
+
+<style>
+  .overdue { color: #982c1c; font-weight: 650; }
+</style>
