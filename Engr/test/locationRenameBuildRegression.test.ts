@@ -7,8 +7,8 @@ const read = (path: string) =>
 
 test('Location text does not change the station data-scope discriminator', () => {
   const queue = read('index.astro');
-  assert.match(queue, /actorDataScope\(engr\.roles\) !== 'station'/);
-  assert.doesNotMatch(queue, /actorDataScope\(engr\.roles\) !== 'location'/);
+  assert.match(queue, /actorDataScope\(engr\.roles\) === 'station'/);
+  assert.doesNotMatch(queue, /actorDataScope\(engr\.roles\) === 'location'/);
   assert.match(queue, /<th scope="col">Location<\/th>/);
 });
 

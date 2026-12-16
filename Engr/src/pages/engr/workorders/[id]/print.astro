@@ -1,6 +1,7 @@
 ---
 export const prerender = false;
 
+import { workOrderPath } from '@engr/workOrderPath';
 import { actorDataScope } from '@engr/auth/dataScope';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
@@ -41,7 +42,7 @@ const milestones = [
   </head>
   <body>
     <nav>
-      <a href={`/workorders/${wo.id}`}>Back to work order</a>
+      <a href={workOrderPath(wo.id, actorDataScope(actor.roles))}>Back to work order</a>
       <button type="button" id="print">Print / Save PDF</button>
     </nav>
     <main>

@@ -10,6 +10,8 @@ import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
 import { listInApp, type InAppRow } from '@engr/repos/notifications';
+import { workOrderPath } from '@engr/workOrderPath';
+import { actorDataScope } from '@engr/auth/dataScope';
 import { relativeAge } from '@engr/format';
 
 const engr = Astro.locals.engr;
@@ -18,15 +20,24 @@ if (!engr) return Astro.redirect('/login');
 const errorCode = Astro.url.searchParams.get('error');
 
 const db = await getDb(getEngrEnv(), Astro.locals);
-const rows: InAppRow[] = await listInApp(db, engr.orgId, engr.userId);
+const rows: InAppRow[] = await listInApp(db, engr.orgId, engr.userId, -1);
+const threads = new Map<string, InAppRow[]>();
+for (const row of rows) {
+  const key =
+    row.entityType === 'work_order' && row.entityId ? 'wo:' + row.entityId : 'message:' + row.id;
+  const thread = threads.get(key) ?? [];
+  thread.push(row);
+  threads.set(key, thread);
+}
+const scope = actorDataScope(engr.roles);
 const isUnread = (r: InAppRow): boolean => r.status === 'QUEUED' || r.status === 'SENT';
 ---
 
-<EngrLayout title="Notifications">
+<EngrLayout title="My inbox">
   <div class="engr-page-head">
     <div>
-      <h1>Notifications</h1>
-      <p class="engr-lead">Your in-app notifications, newest first.</p>
+      <h1>My inbox</h1>
+      <p class="engr-lead">Your messages, grouped by work order. Most recent activity first.</p>
     </div>
   </div>
 
@@ -42,29 +53,54 @@ const isUnread = (r: InAppRow): boolean => r.status === 'QUEUED' || r.status ===
     rows.length === 0 ? (
       <p class="engr-empty">You have no notifications.</p>
     ) : (
-      <ul data-engr-list class="engr-notilist">
-        {rows.map((r) => (
-          <li data-fields={JSON.stringify({ Status: isUnread(r) ? 'Unread' : 'Read', Subject: r.subject ?? 'Notification' })} class={`engr-noti${isUnread(r) ? ' engr-noti--unread' : ''}`}>
-            <div class="engr-noti__body">
-              <p class="engr-noti__subject">{r.subject ?? 'Notification'}</p>
-              {r.body && <p data-search-text class="engr-noti__text">{r.body}</p>}
-              {r.entityType === 'work_order' && r.entityId && (
-                <a href={`/workorders/${encodeURIComponent(r.entityId)}`}>Open work order</a>
-              )}
-              <p class="engr-meta">
-                <span>{relativeAge(r.createdAt)} ago</span>
-                {!isUnread(r) && <span>Read</span>}
-              </p>
-            </div>
-            {isUnread(r) && (
-              <form method="post" action={`/api/notifications/${r.id}/read`}>
-                <button type="submit" class="engr-btn engr-btn--ghost">
-                  Mark read
-                </button>
-              </form>
-            )}
-          </li>
-        ))}
+      <ul data-register data-engr-list class="engr-notilist">
+        {Array.from(threads.values()).map((messages) => {
+          const latest = messages[0];
+          const unread = messages.filter(isUnread).length;
+          return (
+            <li
+              data-fields={JSON.stringify({
+                Status: unread ? 'Unread' : 'Read',
+                Subject: latest.subject ?? 'Notification',
+              })}
+              class={`engr-noti${unread ? ' engr-noti--unread' : ''}`}
+            >
+              <div class="engr-noti__body">
+                <details>
+                  <summary class="engr-noti__subject">
+                    {latest.subject ?? 'Notification'} · {messages.length}{' '}
+                    {messages.length === 1 ? 'message' : 'messages'} · {unread} unread
+                  </summary>
+                  <div data-search-text>
+                    {messages.map((r) => (
+                      <article>
+                        <p>
+                          <strong>{r.subject}</strong> · {relativeAge(r.createdAt)} ago ·{' '}
+                          {isUnread(r) ? 'Unread' : 'Read'}
+                        </p>
+                        {r.body && <p class="engr-noti__text">{r.body}</p>}
+                        {isUnread(r) && (
+                          <form method="post" action={`/api/notifications/${r.id}/read`}>
+                            <button type="submit" class="engr-btn engr-btn--secondary">
+                              Mark read
+                            </button>
+                          </form>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                </details>
+                {latest.entityType === 'work_order' &&
+                  latest.entityId &&
+                  engr.perms.includes('workorder.view') && (
+                    <a class="engr-record-link" href={workOrderPath(latest.entityId, scope)}>
+                      Open work order
+                    </a>
+                  )}
+              </div>
+            </li>
+          );
+        })}
       </ul>
     )
   }

@@ -558,7 +558,7 @@ function mapLpoRow(row: Record<string, unknown>): LpoListRow {
 
 export async function listLpos(db: Client, orgId: string): Promise<LpoListRow[]> {
   const res = await db.execute({
-    sql: `${LPO_LIST_SELECT} ORDER BY l.created_at DESC LIMIT 200`,
+    sql: `${LPO_LIST_SELECT} ORDER BY l.created_at DESC`,
     args: [orgId],
   });
   return res.rows.map((r) => mapLpoRow(r as Record<string, unknown>));
@@ -570,7 +570,7 @@ export async function listLposForContractor(
   contractorId: string,
 ): Promise<LpoListRow[]> {
   const res = await db.execute({
-    sql: `${LPO_LIST_SELECT} AND l.contractor_id = ? AND l.issued_at IS NOT NULL ORDER BY l.created_at DESC LIMIT 200`,
+    sql: `${LPO_LIST_SELECT} AND l.contractor_id = ? AND l.issued_at IS NOT NULL ORDER BY l.created_at DESC`,
     args: [orgId, contractorId],
   });
   return res.rows.map((r) => mapLpoRow(r as Record<string, unknown>));

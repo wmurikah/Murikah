@@ -10,6 +10,7 @@ import { getWorkOrderForActor, type WorkOrderDetail } from '@engr/repos/workOrde
 import { getJobCard, listSpares, type JobCardRecord, type SpareRow } from '@engr/repos/jobCards';
 import { availableActions, type WoAction, type WoStatus } from '@engr/workflow/workOrderState';
 import { can } from '@engr/auth/rbac';
+import { workOrderPath } from '@engr/workOrderPath';
 import { actorDataScope } from '@engr/auth/dataScope';
 
 const engr = Astro.locals.engr;
@@ -17,6 +18,11 @@ if (!engr) return Astro.redirect('/login');
 
 const allowed = can(Astro.locals, 'workorder.view');
 const { id } = Astro.params;
+const scope = actorDataScope(engr.roles);
+const portalPath = id && (scope === 'technician' || scope === 'contractor') ? workOrderPath(id, scope) : null;
+if (allowed && portalPath) {
+  return Astro.redirect(portalPath + Astro.url.search);
+}
 const errorCode = Astro.url.searchParams.get('error');
 
 let wo: WorkOrderDetail | null = null;
@@ -26,7 +32,7 @@ let spares: SpareRow[] = [];
 
 if (allowed && id) {
   const db = await getDb(getEngrEnv(), Astro.locals);
-  wo = await getWorkOrderForActor(db, engr.orgId, id, actorDataScope(engr.roles), engr.userId);
+  wo = await getWorkOrderForActor(db, engr.orgId, id, scope, engr.userId);
   if (wo) {
     actions = availableActions(
       { orgId: engr.orgId, userId: engr.userId, perms: engr.perms },
@@ -51,7 +57,7 @@ if (allowed && !wo) Astro.response.status = 404;
       <h1>{wo ? wo.woNo : 'Work order'}</h1>
       <p class="engr-lead">Work order detail.</p>
     </div>
-    <a href="/workorders" class="engr-btn engr-btn--secondary">Back</a>
+    <a data-register-back href="/workorders" class="engr-btn engr-btn--secondary">Back</a>
   </div>
 
   {

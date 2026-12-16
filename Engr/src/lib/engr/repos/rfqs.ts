@@ -287,7 +287,7 @@ export async function listRfqsForEngineer(db: Client, orgId: string): Promise<Rf
             JOIN service_requests sr ON sr.id = rq.request_id
             JOIN stations s ON s.id = sr.station_id
            WHERE rq.org_id = ?
-        ORDER BY rq.created_at DESC LIMIT 200`,
+        ORDER BY rq.created_at DESC`,
     args: [orgId],
   });
   return res.rows.map((row) => ({
@@ -330,7 +330,7 @@ export async function listRfqsForContractor(
             JOIN service_requests sr ON sr.id = rq.request_id
             JOIN stations s ON s.id = sr.station_id
            WHERE i.org_id = ? AND i.contractor_id = ? AND rq.released_at IS NOT NULL
-        ORDER BY rq.created_at DESC LIMIT 200`,
+        ORDER BY rq.created_at DESC`,
     args: [contractorId, orgId, contractorId],
   });
   return res.rows.map((row) => ({
@@ -529,7 +529,7 @@ export async function listPendingProcurement(
             LEFT JOIN quotes q ON q.rfq_id = rq.id AND q.org_id = rq.org_id AND q.status = 'SELECTED'
             LEFT JOIN contractors c ON c.id = q.contractor_id
            WHERE rq.org_id = ? AND rq.status = 'SENT_TO_PROCUREMENT'
-        ORDER BY rq.updated_at DESC LIMIT 200`,
+        ORDER BY rq.updated_at DESC`,
     args: [orgId],
   });
   return res.rows.map((row) => ({

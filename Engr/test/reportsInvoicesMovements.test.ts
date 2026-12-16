@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { createClient } from '@libsql/client';
 import { runMigrations } from '../db/migrate.ts';
+import { requestTransfer, transitionTransfer } from '../src/lib/engr/repos/assetTransfers.ts';
 import { createAsset, updateAsset, listAssetMovements } from '../src/lib/engr/repos/adminAssets.ts';
 import {
   createSupplierInvoice,
@@ -30,6 +31,7 @@ test('asset transfers and supplier invoices stay tied to their organisation and 
         `INSERT INTO organisations (id, name, slug) VALUES ('o', 'Kenya', 'kenya')`,
         `INSERT INTO organisations (id, name, slug) VALUES ('x', 'Other', 'other')`,
         `INSERT INTO users (id, org_id, full_name, email) VALUES ('u', 'o', 'Manager', 'manager@example.com')`,
+        `INSERT INTO users (id, org_id, full_name, email) VALUES ('checker', 'o', 'Checker', 'checker@example.com')`,
         `INSERT INTO regions (id, org_id, code, name) VALUES ('r1', 'o', 'N', 'North')`,
         `INSERT INTO regions (id, org_id, code, name) VALUES ('r2', 'o', 'S', 'South')`,
         `INSERT INTO stations (id, org_id, region_id, code, name) VALUES ('s1', 'o', 'r1', 'ST1', 'Station One')`,
@@ -63,7 +65,23 @@ test('asset transfers and supplier invoices stay tied to their organisation and 
       stationId: 's2',
       movementReason: 'Maintenance transfer',
     });
-    assert.equal(moved.ok, true);
+    assert.equal(moved.ok, false, 'a reason alone cannot bypass transfer approval');
+    const sender = {
+      orgId: 'o', userId: 'u', roles: ['ENGINEERING_MANAGER'],
+      perms: ['assets.transfer.request', 'assets.transfer.dispatch'],
+    };
+    const checker = {
+      orgId: 'o', userId: 'checker', roles: ['ENGINEERING_MANAGER'],
+      perms: ['assets.transfer.approve', 'assets.transfer.receive'],
+    };
+    const transfer = await requestTransfer(db, sender, {
+      assetId: created.id, toStationId: 's2', reason: 'Maintenance transfer',
+    });
+    assert.ok(transfer.ok);
+    assert.ok((await transitionTransfer(db, checker, transfer.id, 'approve')).ok);
+    const handover = { condition: 'Good' };
+    assert.ok((await transitionTransfer(db, sender, transfer.id, 'dispatch', handover)).ok);
+    assert.ok((await transitionTransfer(db, checker, transfer.id, 'receive', handover)).ok);
     const movements = await listAssetMovements(db, 'o', created.id);
     assert.equal(movements.length, 2);
     assert.equal(movements[0].fromRegion, 'North');

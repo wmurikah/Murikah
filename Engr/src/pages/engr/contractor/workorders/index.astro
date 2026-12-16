@@ -2,6 +2,7 @@
 export const prerender = false;
 
 /** Contractor inbox: work orders assigned to this contractor's account. */
+import ActionQueueLink from '@/components/engr/ActionQueueLink.astro';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import WorkOrderList from '@/components/engr/WorkOrderList.astro';
 import { getEngrEnv } from '@engr/env';
@@ -16,10 +17,11 @@ if (!engr) return Astro.redirect('/login');
 const allowed = can(Astro.locals, 'workorder.view');
 const canDecide = can(Astro.locals, 'workorder.accept');
 let linked = false;
+const actionOnly = Astro.url.searchParams.get('queue') === 'action';
 let rows: WorkOrderListRow[] = [];
 if (allowed) {
   const db = await getDb(getEngrEnv(), Astro.locals);
-  rows = await listForContractor(db, engr.orgId, engr.userId);
+  rows = await listForContractor(db, engr.orgId, engr.userId, actionOnly ? engr.perms : undefined);
   linked = rows.length > 0 || !!(await contractorForUser(db, engr.orgId, engr.userId));
 }
 ---
@@ -28,8 +30,11 @@ if (allowed) {
   <div class="engr-page-head">
     <div>
       <h1>Contractor inbox</h1>
-      <p class="engr-lead">Work orders assigned to you to accept and staff.</p>
+      <p class="engr-lead">{actionOnly ? 'Only work orders awaiting your action.' : 'Work orders assigned to you to accept and staff.'}</p>
     </div>
+    {allowed && (actionOnly
+      ? <a class="engr-btn engr-btn--secondary" href="/contractor/workorders">All work orders</a>
+      : <ActionQueueLink href="/contractor/workorders?queue=action" label="Needs action" countKeys={['workorders']} />)}
   </div>
 
   {

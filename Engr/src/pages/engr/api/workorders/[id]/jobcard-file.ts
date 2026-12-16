@@ -3,6 +3,7 @@ export const prerender = false;
 import type { APIRoute } from 'astro';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
+import { workOrderPath } from '@engr/workOrderPath';
 import { actorDataScope } from '@engr/auth/dataScope';
 import { getWorkOrderForActor } from '@engr/repos/workOrders';
 import { exceedsUploadLimit, canUploadJobCard, insertUpload, parseUpload } from '@engr/repos/attachments';
@@ -14,8 +15,7 @@ export const POST: APIRoute = async ({ request, params, locals, redirect }) => {
   const id = params.id;
   if (!id) return jsonResponse({ error: 'invalid' }, 400);
   const scope = actorDataScope(actor.roles);
-  const base = scope === 'contractor' || scope === 'technician' ? '/' + scope : '';
-  const path = base + '/workorders/' + encodeURIComponent(id);
+  const path = workOrderPath(id, scope);
   const fail = (error: string, status: number) =>
     wantsJson(request) ? jsonResponse({ error }, status) : redirect(path + '?error=' + error, 303);
 

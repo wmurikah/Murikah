@@ -16,19 +16,14 @@ if (!engr) return Astro.redirect('/login');
 
 const allowed = can(Astro.locals, 'cost.view') && actorDataScope(engr.roles) === 'org';
 const canApprove = can(Astro.locals, 'cost.approve') && actorDataScope(engr.roles) === 'org';
-const requestedPage = Number(Astro.url.searchParams.get('page') ?? '1');
-const page =
-  Number.isSafeInteger(requestedPage) && requestedPage >= 1 && requestedPage <= 10000
-    ? requestedPage
-    : 1;
-const pageSize = 50;
+const status = Astro.url.searchParams.get('status') || undefined;
+const pending = Astro.url.searchParams.get('pending') === '1';
+const contractor = Astro.url.searchParams.get('contractor') || undefined;
 let rows: CostListRow[] = [];
 if (allowed) {
   const db = await getDb(getEngrEnv(), Astro.locals);
-  rows = await listCostsForOrganisation(db, engr.orgId, (page - 1) * pageSize, pageSize);
+  rows = await listCostsForOrganisation(db, engr.orgId, 0, -1, { status, pending, contractor });
 }
-const hasNext = rows.length > pageSize;
-const visibleRows = rows.slice(0, pageSize);
 ---
 
 <EngrLayout title="Work costs">
@@ -47,6 +42,10 @@ const visibleRows = rows.slice(0, pageSize);
     )}
   </div>
 
+  {allowed && (status || pending || contractor) && <p class="engr-filterbar">
+    {pending ? 'Pending approvals' : status?.replaceAll('_', ' ')} {contractor && ' · selected contractor'}
+    <a href="/costs">Clear scope</a>
+  </p>}
   {
     !allowed ? (
       <p class={canApprove ? 'engr-empty' : 'engr-error'} role={canApprove ? undefined : 'alert'}>
@@ -54,11 +53,11 @@ const visibleRows = rows.slice(0, pageSize);
           ? 'You may review mileage and cost approvals above, but cannot view the full cost register.'
           : 'You do not have access to the work cost register.'}
       </p>
-    ) : visibleRows.length === 0 ? (
-      <p class="engr-empty">No costs found on this page.</p>
+    ) : rows.length === 0 ? (
+      <p class="engr-empty">No costs found in this view.</p>
     ) : (
       <div class="engr-tablewrap">
-        <table class="engr-table" aria-label="Organisation work costs">
+        <table data-register class="engr-table" aria-label="Organisation work costs">
           <thead>
             <tr>
               <th scope="col">Work order</th>
@@ -69,7 +68,7 @@ const visibleRows = rows.slice(0, pageSize);
             </tr>
           </thead>
           <tbody>
-            {visibleRows.map((r) => (
+            {rows.map((r) => (
               <tr>
                 <td>
                   <a href={`/costs/${r.id}`}>{r.workOrderNo}</a>
@@ -88,13 +87,4 @@ const visibleRows = rows.slice(0, pageSize);
     )
   }
 
-  {
-    allowed && (page > 1 || hasNext) && (
-      <nav class="engr-actionbar" aria-label="Cost register pages">
-        {page > 1 && <a href={page === 2 ? '/costs' : `/costs?page=${page - 1}`}>Previous page</a>}
-        <span>Page {page}</span>
-        {hasNext && <a href={`/costs?page=${page + 1}`}>Next page</a>}
-      </nav>
-    )
-  }
 </EngrLayout>

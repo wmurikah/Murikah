@@ -10,8 +10,16 @@ interface Props {
   emptyText: string;
   canDecide?: boolean;
   stationArrivals?: boolean;
+  stationClosures?: boolean;
 }
-const { rows, basePath, emptyText, canDecide = false, stationArrivals = false } = Astro.props;
+const {
+  rows,
+  basePath,
+  emptyText,
+  canDecide = false,
+  stationArrivals = false,
+  stationClosures = false,
+} = Astro.props;
 ---
 
 {
@@ -26,11 +34,13 @@ const { rows, basePath, emptyText, canDecide = false, stationArrivals = false } 
     <p class="engr-empty">{emptyText}</p>
   ) : (
     <div class="engr-tablewrap">
-      <table class="engr-table" aria-label="Work orders">
+      <table data-register data-compact class="engr-table" aria-label="Work orders">
         <thead>
           <tr>
             <th scope="col">Work order</th>
             <th scope="col">Location</th>
+            <th scope="col">Issue</th>
+            <th scope="col">Priority</th>
             <th scope="col" class="engr-col-mid">
               Contractor
             </th>
@@ -41,25 +51,56 @@ const { rows, basePath, emptyText, canDecide = false, stationArrivals = false } 
               Raised
             </th>
             <th scope="col">Status</th>
+            <th scope="col">Actions</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => {
             const review = assignmentReview(Astro.locals.engr!, r.draft);
+            const pendingReview = stationClosures && r.status === 'WORK_DONE_PENDING_CONFIRM';
+            const next = pendingReview
+              ? 'Review work'
+              : stationArrivals && r.arrivalPending
+                ? 'Confirm arrival'
+                : basePath === '/technician/workorders' &&
+                    r.status === 'IN_PROGRESS' &&
+                    Astro.locals.engr?.perms.includes('jobcard.submit')
+                  ? 'Complete job'
+                  : basePath === '/contractor/workorders' &&
+                      r.status === 'CONTRACTOR_ACCEPTED' &&
+                      Astro.locals.engr?.perms.includes('workorder.assign_technician')
+                    ? 'Assign technician'
+                    : null;
             const label = review
               ? 'Awaiting manager approval'
               : stationArrivals && r.status === 'TECH_ACCEPTED'
                 ? r.arrivalPending
                   ? 'Arrival to confirm'
                   : 'Waiting for technician'
-                : r.status;
+                : r.status.charAt(0) + r.status.slice(1).toLowerCase().replaceAll('_', ' ');
             return (
               <tr>
                 <td data-filter-value={r.woNo}>
-                  <a href={`${basePath}/${r.id}`}>{r.woNo}</a>
+                  <a class="engr-record-link" href={`${basePath}/${r.id}`}>
+                    {r.woNo}
+                    <span class="engr-vh"> · View details</span>
+                  </a>
+                </td>
+                <td>{r.stationName}</td>
+                <td class="engr-wrap">{r.scope ?? 'Not recorded'}</td>
+                <td>{r.priority ?? 'Not set'}</td>
+                <td class="engr-col-mid">{r.contractorName ?? 'Unassigned'}</td>
+                <td class="engr-col-mid">{r.technicianName ?? 'Unassigned'}</td>
+                <td class="engr-col-lo engr-num">{shortDate(r.createdAt)}</td>
+                <td>
+                  <span class="engr-status">{label}</span>
+                </td>
+                <td class="engr-row-actions">
                   {review?.href && (
                     <div>
-                      <a href={review.href}>Review assignment</a>
+                      <a class="engr-record-link" href={review.href}>
+                        Review assignment
+                      </a>
                     </div>
                   )}
                   {review?.creator && <div>Another manager must approve.</div>}
@@ -67,13 +108,14 @@ const { rows, basePath, emptyText, canDecide = false, stationArrivals = false } 
                   {canDecide && r.status === 'CONTRACTOR_NOTIFIED' && (
                     <ContractorDecision id={r.id} woNo={r.woNo} />
                   )}
-                </td>
-                <td>{r.stationName}</td>
-                <td class="engr-col-mid">{r.contractorName ?? 'Unassigned'}</td>
-                <td class="engr-col-mid">{r.technicianName ?? 'Unassigned'}</td>
-                <td class="engr-col-lo engr-num">{shortDate(r.createdAt)}</td>
-                <td>
-                  <span class="engr-status">{label}</span>
+                  {next && (
+                    <a
+                      class="engr-record-link"
+                      href={`${basePath}/${r.id}${pendingReview ? '#review-work' : ''}`}
+                    >
+                      {next}
+                    </a>
+                  )}
                 </td>
               </tr>
             );

@@ -28,7 +28,8 @@ const canReview = allowed && mayReviewAssignment(engr);
 const approvals = canReview && Astro.url.searchParams.get('queue') === 'assignments';
 const status = Astro.url.searchParams.get('status') ?? undefined;
 const station = Astro.url.searchParams.get('station') ?? undefined;
-const filtered = Boolean(status || station);
+const openOnly = Astro.url.searchParams.get('scope') === 'open' && actorDataScope(engr.roles) === 'org';
+const filtered = Boolean(status || station || openOnly);
 const statusLabel = status
   ? status.charAt(0).toUpperCase() + status.slice(1).toLowerCase().replace(/_/g, ' ')
   : null;
@@ -44,7 +45,7 @@ if (allowed) {
   } else if (dataScope === 'technician') {
     rows = await listForTechnician(db, engr.orgId, engr.userId);
   } else {
-    rows = await listForEngineer(db, engr.orgId, status, station, approvals ? engr.userId : undefined);
+    rows = await listForEngineer(db, engr.orgId, status, station, approvals ? engr.userId : undefined, openOnly);
   }
 }
 ---
@@ -64,7 +65,7 @@ if (allowed) {
     filtered && (
       <p class="engr-filterbar">
         <span>
-          Filtered{statusLabel ? ` to ${statusLabel}` : ''}
+          {openOnly ? 'Open work orders' : 'All stages'}{statusLabel ? ` to ${statusLabel}` : ''}
           {station ? ' at one location' : ''}
         </span>
         <a href="/workorders">Clear filter</a>
@@ -80,6 +81,7 @@ if (allowed) {
     ) : (
       <WorkOrderList
         rows={rows}
+        stationClosures={canConfirm && can(Astro.locals, 'jobcard.confirm')}
         stationArrivals={canConfirm && can(Astro.locals, 'arrival.confirm')}
         canDecide={actorDataScope(engr.roles) === 'contractor' && can(Astro.locals, 'workorder.accept')}
         basePath="/workorders"

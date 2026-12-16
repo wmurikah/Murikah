@@ -2141,3 +2141,50 @@ a.engr-pipe__seg:hover {
   white-space: nowrap;
   border: 0;
 }
+
+.engr-main :is(p, dd, li, td, th) a:not(.engr-btn) {
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
+.engr-record-link { display: inline-flex; align-items: center; min-height: 44px; }
+.engr-table[data-compact] td { white-space: normal; overflow-wrap: anywhere; }
+.engr-table[data-compact] td:first-child { min-width: 10rem; }
+.engr-table[data-compact] .engr-row-actions:empty { padding: 0; }
+.engr-table[data-compact] [data-column] svg { flex-shrink: 0; }
+.engr-table[data-compact] td:has(.engr-status) { min-width: 8.5rem; }
+.engr-noti summary { cursor: pointer; padding-block: .5rem; }
+.engr-noti article { border-block-start: 1px solid var(--engr-line); padding-block: .6rem; }
+
+@media (max-width: 48rem) {
+  .engr-tablewrap:has([data-compact][data-enhanced]:not(.full-table)) {
+    max-height: none;
+    overflow: visible;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+  }
+  .engr-table[data-compact][data-enhanced]:not(.full-table) {
+    display: block;
+    min-width: 0;
+    & thead { display: none; }
+    & tbody { display: grid; gap: .75rem; grid-template-columns: minmax(0, 1fr); }
+    & tr { display: block; border: 1px solid var(--engr-line); border-radius: var(--engr-radius); background: var(--engr-surface); }
+    & td {
+      display: grid;
+      grid-template-columns: minmax(4.75rem, 30%) minmax(0, 1fr);
+      align-items: center;
+      gap: .5rem;
+      padding: .42rem .75rem;
+      text-align: left;
+      min-width: 0;
+      max-width: none;
+      overflow-wrap: anywhere;
+      white-space: normal;
+    }
+    & td::before { content: attr(data-label); color: var(--engr-muted); font-size: .8rem; }
+    & td > * { justify-self: start; max-width: 100%; white-space: normal; }
+    & td[data-label="Actions"] { display: flex; flex-wrap: wrap; }
+    & td.engr-row-actions:empty, & td[data-label="Actions"]::before, & td.engr-col-mid, & td.engr-col-lo { display: none; }
+    & td:first-child { font-weight: 600; }
+  }
+}

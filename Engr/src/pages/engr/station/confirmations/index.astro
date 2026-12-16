@@ -62,7 +62,7 @@ const closures = canClosure ? rows.filter((r) => r.status === 'WORK_DONE_PENDING
             {arrivals.length === 0 ? (
               <p class="engr-empty">No arrivals to confirm. Requests appear here after technicians submit their safety analysis and request confirmation.</p>
             ) : (
-              <div data-engr-list style="display:grid;gap:1rem;margin-top:0.5rem">
+              <div data-register data-engr-list style="display:grid;gap:1rem;margin-top:0.5rem">
                 {arrivals.map((r) => (
                   <div data-fields={JSON.stringify({ 'Work order': r.woNo, Location: r.stationName, Technician: r.technicianName ?? 'Unassigned' })} class="engr-card">
                     <p class="engr-card__label">{r.woNo}</p>
@@ -99,7 +99,7 @@ const closures = canClosure ? rows.filter((r) => r.status === 'WORK_DONE_PENDING
             {closures.length === 0 ? (
               <p class="engr-empty">No closures to confirm.</p>
             ) : (
-              <div data-engr-list style="display:grid;gap:1rem;margin-top:0.5rem">
+              <div data-register data-engr-list style="display:grid;gap:1rem;margin-top:0.5rem">
                 {closures.map((r) => (
                   <div data-fields={JSON.stringify({ 'Work order': r.woNo, Location: r.stationName, Technician: r.technicianName ?? 'Unassigned' })} class="engr-card">
                     <p class="engr-card__label">{r.woNo}</p>
@@ -111,44 +111,8 @@ const closures = canClosure ? rows.filter((r) => r.status === 'WORK_DONE_PENDING
                         Technician <strong>{r.technicianName ?? 'Unassigned'}</strong>
                       </span>
                     </p>
-                    <p style="margin:0.4rem 0 0">
-                      <a href={`/workorders/${r.id}`} class="engr-link engr-link--nav">
-                        View detail
-                      </a>
-                    </p>
-                    <form
-                      method="post"
-                      action={`/api/workorders/${r.id}/confirm-closure`}
-                      class="engr-actionbar"
-                      style="margin-top:0.6rem"
-                    >
-                      <input type="hidden" name="decision" value="confirm" />
-                      <button type="submit" class="engr-btn engr-btn--primary">
-                        Confirm closure
-                      </button>
-                    </form>
-                    <form
-                      method="post"
-                      action={`/api/workorders/${r.id}/confirm-closure`}
-                      class="engr-form"
-                      style="margin-top:0.6rem"
-                    >
-                      <input type="hidden" name="decision" value="reopen" />
-                      <div class="engr-field">
-                        <label for={`reopen-${r.id}`}>Reason to reopen</label>
-                        <textarea
-                          id={`reopen-${r.id}`}
-                          class="engr-textarea"
-                          name="reason"
-                          maxlength="500"
-                        />
-                      </div>
-                      <div class="engr-actionbar">
-                        <button type="submit" class="engr-btn engr-btn--danger">
-                          Reopen
-                        </button>
-                      </div>
-                    </form>
+                    <p>{r.scope ?? 'Work order'}</p>
+                    <a href={`/workorders/${r.id}#review-work`} class="engr-btn engr-btn--primary">Review work</a>
                   </div>
                 ))}
               </div>

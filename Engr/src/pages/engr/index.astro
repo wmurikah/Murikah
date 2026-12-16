@@ -20,13 +20,14 @@ import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
 import { getDashboard, type Dashboard } from '@engr/repos/dashboard';
 import { getDashboardCharts, type DashboardCharts, type ChartDatum } from '@engr/repos/analytics';
+import { actorDataScope } from '@engr/auth/dataScope';
 import { can } from '@engr/auth/rbac';
 import { formatMoneyMinor } from '@engr/format';
 
 const engr = Astro.locals.engr;
 if (!engr) return Astro.redirect('/login');
 
-const allowed = can(Astro.locals, 'reports.view');
+const allowed = can(Astro.locals, 'reports.view') && actorDataScope(engr.roles) === 'org';
 const canWorkOrders = can(Astro.locals, 'workorder.view');
 const canRequests = can(Astro.locals, 'requests.view');
 const canPm = can(Astro.locals, 'pm.view');
@@ -56,21 +57,21 @@ const withHref = (rows: ChartDatum[], href: (d: ChartDatum) => string): ChartDat
   rows.map((d) => ({ ...d, href: href(d) }));
 
 const woByStatus = charts
-  ? withHref(charts.workOrdersByStatus, (d) => `/workorders?status=${d.key}`)
+  ? withHref(charts.workOrdersByStatus, (d) => `/workorders?scope=all&status=${d.key}`)
   : [];
 const reqByPriority = charts
-  ? withHref(charts.requestsByPriority, (d) => `/requests?scope=all&priority=${d.key}`)
+  ? withHref(charts.requestsByPriority, (d) => `/requests?scope=all&view=all&priority=${d.key}`)
   : [];
-const costPipeline = charts ? withHref(charts.costPipeline, () => '/costs') : [];
-const billPipeline = charts ? withHref(charts.billPipeline, () => '/bills') : [];
+const costPipeline = charts ? withHref(charts.costPipeline, (d) => `/costs?status=${d.key}`) : [];
+const billPipeline = charts ? withHref(charts.billPipeline, (d) => `/bills?status=${d.key}`) : [];
 const openByStation = charts
-  ? withHref(charts.openWorkByStation, (d) => `/workorders?station=${d.key}`)
+  ? withHref(charts.openWorkByStation, (d) => `/workorders?scope=open&station=${encodeURIComponent(d.key!)}`)
   : [];
 const spendByContractor = charts
   ? charts.spendByContractorMinor.map((d) => ({
       ...d,
       display: formatMoneyMinor(d.value, 'KES'),
-      href: `/admin/contractors/${d.key}`,
+      href: `/costs?status=APPROVED&contractor=${encodeURIComponent(d.key!)}`,
     }))
   : [];
 ---
@@ -79,7 +80,7 @@ const spendByContractor = charts
   <div class="engr-page-head">
     <div>
       <h1>Dashboard</h1>
-      <p class="engr-lead">A view of open work across your organisation.</p>
+      <p class="engr-lead">Organisation totals. Sidebar badges count items awaiting your action.</p>
     </div>
     {
       (
@@ -123,41 +124,40 @@ const spendByContractor = charts
         <>
           <div class="engr-cards">
             {canWorkOrders && (
-              <a class="engr-card" href="/workorders" aria-labelledby="card-wo">
+              <a class="engr-card" href="/workorders?scope=open">
                 <h2 class="engr-card__label" id="card-wo">
                   Open work orders
                 </h2>
                 <p class="engr-card__count">{data.openWorkOrders.count}</p>
                 <p class="engr-card__trend">{data.openWorkOrders.recent} new this week</p>
-                <p class="engr-card__cue">View all work orders &rarr;</p>
+                <p class="engr-card__cue">View open work orders &rarr;</p>
               </a>
             )}
 
-            {can(Astro.locals, 'cost.approve') && (
-              <a class="engr-card" href="/costs/approvals" aria-labelledby="card-cost">
+            {canCosts && (
+              <a class="engr-card" href="/costs?pending=1">
                 <h2 class="engr-card__label" id="card-cost">
                   Pending cost approvals
                 </h2>
                 <p class="engr-card__count">{data.pendingCostApprovals.count}</p>
                 <p class="engr-card__trend">{data.pendingCostApprovals.recent} new this week</p>
-                <p class="engr-card__cue">Go to cost approvals &rarr;</p>
+                <p class="engr-card__cue">View pending costs &rarr;</p>
               </a>
             )}
 
-            {(can(Astro.locals, 'bill.approve.engineering') ||
-              can(Astro.locals, 'bill.approve.finance')) && (
-              <a class="engr-card" href="/bills/approvals" aria-labelledby="card-bill">
+            {canBills && (
+              <a class="engr-card" href="/bills?pending=1">
                 <h2 class="engr-card__label" id="card-bill">
                   Pending bill approvals
                 </h2>
                 <p class="engr-card__count">{data.pendingBillApprovals.count}</p>
                 <p class="engr-card__trend">{data.pendingBillApprovals.recent} new this week</p>
-                <p class="engr-card__cue">Go to bill approvals &rarr;</p>
+                <p class="engr-card__cue">View pending bills &rarr;</p>
               </a>
             )}
 
             {canPm && (
-              <a class="engr-card" href="/pm/calendar" aria-labelledby="card-pm">
+              <a class="engr-card" href="/pm/calendar">
                 <h2 class="engr-card__label" id="card-pm">
                   Upcoming maintenance
                 </h2>
@@ -175,7 +175,7 @@ const spendByContractor = charts
                 {canWorkOrders && (
                   <EngrDonut
                     title="Work orders by status"
-                    description="Every work order by status. Select a slice to open that list."
+                    description="Every work order by status. Select a label to open that list."
                     valueHeading="Work orders"
                     data={woByStatus}
                   />
@@ -183,7 +183,7 @@ const spendByContractor = charts
                 {canRequests && (
                   <EngrDonut
                     title="Requests by priority"
-                    description="Every request by priority. Select a slice to open that list."
+                    description="Every request by priority. Select a label to open that list."
                     valueHeading="Requests"
                     data={reqByPriority}
                   />
@@ -191,7 +191,7 @@ const spendByContractor = charts
                 {canCosts && (
                   <EngrPipeline
                     title="Cost approval pipeline"
-                    description="Work costs waiting at each approval stage."
+                    description="Work costs by approval stage."
                     data={costPipeline}
                   />
                 )}

@@ -3,6 +3,7 @@
  * verified EMAIL_FROM address. Outside production, or without credentials, it
  * does not call the provider and defers the row so it remains retryable.
  */
+import { workOrderPath } from '../../workOrderPath.ts';
 import type { Channel, OutboundNotification, SendResult } from './types';
 
 interface ResendResponse {
@@ -12,9 +13,12 @@ interface ResendResponse {
 async function emailContent(notification: OutboundNotification, email: string) {
   const title = notification.subject ?? 'Engineering Rhythm notification';
   const number = title.match(/\bWO-\d{4}-\d+\b/)?.[0];
-  if (notification.entityType !== 'work_order' || !notification.entityId || !number) {
+  if (notification.entityType !== 'work_order' || !notification.entityId) {
     return { subject: title, text: notification.body ?? title };
   }
+  const url = 'https://engr.murikah.com' + workOrderPath(notification.entityId, notification.portal);
+  const text = [title, notification.body, 'Open work order: ' + url].filter(Boolean).join('\n\n');
+  if (!number) return { subject: title, text };
   // Keep recipient addresses and internal IDs out of the transport headers.
   const messageId = async (id: string) => {
     const key = JSON.stringify([
@@ -35,11 +39,9 @@ async function emailContent(notification: OutboundNotification, email: string) {
     headers['In-Reply-To'] = root;
     headers.References = root;
   }
-  const portal = notification.portal ? '/' + notification.portal : '';
-  const url = `https://engr.murikah.com${portal}/workorders/${encodeURIComponent(notification.entityId)}`;
   return {
     subject: `Engineering Rhythm · Work order ${number}`,
-    text: [title, notification.body, 'Open work order: ' + url].filter(Boolean).join('\n\n'),
+    text,
     headers,
   };
 }

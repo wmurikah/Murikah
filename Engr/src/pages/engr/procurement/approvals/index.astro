@@ -71,7 +71,7 @@ const mayAct = (row: PendingProcurementRow): boolean =>
     ) : rows.length === 0 ? (
       <p class="engr-empty">Nothing awaiting sign-off.</p>
     ) : (
-      <div data-engr-list style="display:grid;gap:1.25rem;max-width:44rem">
+      <div data-register data-engr-list style="display:grid;gap:1.25rem;max-width:44rem">
         {rows.map((r) => (
           <div data-fields={JSON.stringify({ RFQ: r.rfqNo, Request: r.requestNo, Location: r.stationName, Contractor: r.selectedContractorName ?? 'None' })} class="engr-card">
             <p class="engr-card__label">{r.rfqNo}</p>

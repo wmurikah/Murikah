@@ -407,7 +407,7 @@ export async function listPendingClaims(db: Client, orgId: string): Promise<Pend
             LEFT JOIN stations b ON b.id = m.base_station_id
             LEFT JOIN stations r ON r.id = m.referenced_to_station_id
            WHERE m.org_id = ? AND m.status = 'SUBMITTED'
-        ORDER BY m.created_at LIMIT 200`,
+        ORDER BY m.created_at`,
     args: [orgId],
   });
   return res.rows.map((row) => ({

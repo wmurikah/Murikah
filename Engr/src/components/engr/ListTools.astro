@@ -20,7 +20,12 @@
       <span data-count role="status"></span>
       <button type="button" class="reset" data-reset disabled>Clear all</button>
     </div>
-    <div class="chips" data-chips></div>
+    <div class="tools" data-navigation hidden>
+      <button class="engr-btn engr-btn--secondary" type="button" data-prev>Previous page</button>
+      <button class="engr-btn engr-btn--secondary" type="button" data-next>Next page</button>
+      <button class="engr-btn engr-btn--secondary" type="button" data-layout aria-pressed="false">Full table</button>
+    </div>
+    <div class="chips"  data-chips></div>
 
     <p class="engr-empty" data-empty hidden>No matches. Try another search or clear the filters.</p>
     <button type="button" data-column aria-expanded="false" aria-haspopup="dialog">
@@ -48,6 +53,20 @@
 <script>
   import { choices, groupRows, matches, type Column, type Filters } from '@engr/listFilters';
 
+  // Keep a single return point per tab. Never restore rows from storage.
+  type ReturnPoint = {
+    index: number; user: string; url: string; detail: string; time: number; search: string; group: string;
+    filters: [string, string[]][]; page: number; full: boolean; y: number; top: number; left: number;
+  };
+  const storageKey = 'engr.register.return';
+  const actor = () => document.querySelector<HTMLElement>('[data-register-user]')?.dataset.registerUser;
+  function previous(): ReturnPoint | undefined {
+    try {
+      const point = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
+      if (point && point.user === actor() && Date.now() - point.time < 1800000) return point;
+    } catch { /* Storage may be disabled. */ }
+  }
+
   // Read only the records and fields already authorised and rendered for this view.
   function enhanceList(list: HTMLElement, index: number) {
     if (list.dataset.enhanced) return;
@@ -62,13 +81,16 @@
       const label = th.textContent!.trim();
       return label === 'Actions' || th.hasAttribute('data-no-filter') ? '' : label;
     });
+    const register = list.hasAttribute('data-register');
+    const compact = list.hasAttribute('data-compact');
     const rows = Array.from(body.children, node => {
       const element = node as HTMLElement;
       const values: Record<string, string> = {};
       if (element instanceof HTMLTableRowElement) {
         columns.forEach((key, i) => {
-          if (!key) return;
           const cell = element.cells[i];
+          if (compact && cell) cell.dataset.label = key || 'Actions';
+          if (!key) return;
           const text = cell?.dataset.filterValue ?? cell?.textContent ?? '';
           values[key] = reportForm ? text : text.trim().replace(/\s+/g, ' ') || 'Not set';
         });
@@ -135,14 +157,43 @@
     const filters: Filters = new Map();
     const query = () => search.value.trim().toLowerCase();
 
+    const navigation = tools.querySelector<HTMLElement>('[data-navigation]')!;
+    const prev = tools.querySelector<HTMLButtonElement>('[data-prev]')!;
+    const next = tools.querySelector<HTMLButtonElement>('[data-next]')!;
+    const layout = tools.querySelector<HTMLButtonElement>('[data-layout]')!;
+    const size = 50;
+    let page = 0;
+    function setFull(full: boolean) {
+      list.classList.toggle('full-table', full);
+      layout.setAttribute('aria-pressed', String(full));
+      layout.textContent = full ? 'Compact rows' : 'Full table';
+    }
+    layout.onclick = () => setFull(!list.classList.contains('full-table'));
     function updateCount(total: number) {
-      count.textContent = `${total} of ${rows.length} ${rows.length === 1 ? 'record' : 'records'}`;
+      if (register) {
+        const paged = total > size;
+        navigation.hidden = !paged && !compact;
+        prev.hidden = next.hidden = !paged;
+        layout.hidden = !compact;
+        prev.disabled = page === 0;
+        next.disabled = (page + 1) * size >= total;
+        const range = paged ? ` · showing ${page * size + 1}–${Math.min(total, (page + 1) * size)}` : '';
+        count.textContent = `${total} of ${rows.length} in this view${range}`;
+        return;
+      }
+      count.textContent = `${total} of ${rows.length} ${rows.length === 1 ? 'record' : 'records'} loaded`;
     }
 
-    function render() {
+    function render(requested = 0) {
       const term = query();
-      const visible = rows.filter(row => matches(row, term, filters));
-      updateCount(visible.length);
+      const found = rows.filter(row => matches(row, term, filters));
+      page = Math.max(0, Math.min(requested, Math.ceil(found.length / size) - 1));
+      // Sort groups and count their members across the entire filtered register.
+      const groups = group.value ? new Map(groupRows(found, group.value)) : null;
+      const ordered = groups ? [...groups.values()].flat() : found;
+      const visible = register ? ordered.slice(page * size, (page + 1) * size) : ordered;
+      updateCount(found.length);
+      if (register) wrapper.scrollTop = 0;
       reset.disabled = !filters.size && !search.value && !group.value;
       empty.hidden = visible.length > 0;
       chips.replaceChildren();
@@ -178,7 +229,10 @@
           const toggle = document.createElement('button');
           toggle.type = 'button';
           toggle.setAttribute('aria-expanded', 'true');
-          toggle.textContent = `${label} (${members.length})`;
+          const total = groups?.get(label)?.length ?? members.length;
+          toggle.textContent = total === members.length
+            ? `${label} (${total})`
+            : `${label} (${members.length} of ${total} on this page)`;
           toggle.onclick = () => {
             const collapse = toggle.getAttribute('aria-expanded') === 'true';
             toggle.setAttribute('aria-expanded', String(!collapse));
@@ -328,18 +382,50 @@
       if (picker.value) open(picker, picker.value);
       picker.value = '';
     };
-    search.oninput = render;
-    group.onchange = render;
+    search.oninput = group.onchange = () => render();
+    prev.onclick = () => { render(page - 1); if (prev.disabled) next.focus(); };
+    next.onclick = () => { render(page + 1); if (next.disabled) prev.focus(); };
     reset.onclick = () => {
       search.value = group.value = '';
       filters.clear();
       render();
       (reportForm ? group : search).focus();
     };
-    updateCount(rows.length);
+    if (!register) return updateCount(rows.length);
+    search.placeholder = 'Search this entire view…';
+    const url = location.pathname + location.search;
+    wrapper.addEventListener('click', event => {
+      const link = (event.target as Element).closest('a');
+      if (!(link instanceof HTMLAnchorElement) || link.origin !== location.origin || !actor()) return;
+      const point: ReturnPoint = {
+        index, user: actor()!, url, detail: link.pathname, time: Date.now(), search: search.value,
+        group: group.value, filters: Array.from(filters, ([key, set]) => [key, [...set]]),
+        page, full: list.classList.contains('full-table'), y: scrollY,
+        top: wrapper.scrollTop, left: wrapper.scrollLeft,
+      };
+      try { sessionStorage.setItem(storageKey, JSON.stringify(point)); } catch { /* optional */ }
+    });
+    const point = previous();
+    if (point?.url !== url || point.index !== index) return render();
+    try { sessionStorage.removeItem(storageKey); } catch { /* optional */ }
+    search.value = point.search;
+    group.value = point.group;
+    setFull(point.full);
+    for (const [key, values] of point.filters) if (keys.includes(key)) filters.set(key, new Set(values));
+    render(point.page);
+    requestAnimationFrame(() => {
+      wrapper.scrollTo(point.left, point.top);
+      window.scrollTo({ top: point.y, behavior: 'instant' });
+      const link = Array.from(wrapper.querySelectorAll('a')).find(a => a.pathname === point.detail);
+      (link ?? search).focus({ preventScroll: true });
+    });
   }
 
   document.addEventListener('astro:page-load', () => {
+    const point = previous();
+    const back = document.querySelector<HTMLAnchorElement>('[data-register-back]');
+    if (point?.detail === location.pathname && back && point.url.split('?')[0] === back.pathname)
+      back.href = point.url;
     if (!('showPopover' in HTMLElement.prototype)) return;
     document.querySelectorAll<HTMLElement>('.engr-main .engr-tablewrap > .engr-table, .engr-main [data-engr-list]')
       .forEach(enhanceList);
@@ -348,6 +434,9 @@
 
 <style>
   .engr-list-tools { min-width: 0; margin-block: .75rem; }
+  @media (min-width: 48.01rem) {
+    [data-layout], [data-navigation]:has([data-prev][hidden]) { display: none; }
+  }
   .picker { width: auto; max-width: 100%; }
   @media (min-width: 64rem) {
     .for-table .picker { display: none; }
@@ -463,7 +552,8 @@
   @media (max-width: 42rem) {
     .search { flex-basis: 100%; max-width: none; }
     .picker, .group { flex: 1 1 8rem; min-width: 0; }
-    .group select { flex: 1; min-width: 4.5rem; }
+    .group select { flex: 1; min-width: 5.5rem; }
+    .group { flex-basis: 10rem; }
     .report-tools .group { flex: 1 1 100%; flex-wrap: wrap; }
     .search input, [data-find] { font-size: 1rem; }
     [data-count] { margin-left: 0; margin-right: auto; }

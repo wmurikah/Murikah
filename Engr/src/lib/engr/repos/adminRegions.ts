@@ -8,7 +8,7 @@
  * regions; ordinary affiliate users remain scoped to their own organisation.
  */
 import type { Client } from '@libsql/client/web';
-import { nextOrganisationCode } from './organisationCodes';
+import { nextOrganisationCode } from './organisationCodes.ts';
 
 const newId = (): string => crypto.randomUUID().replace(/-/g, '');
 const unique = (err: unknown): boolean =>
