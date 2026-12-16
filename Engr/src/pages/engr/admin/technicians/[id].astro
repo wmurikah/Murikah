@@ -24,6 +24,7 @@ if (!engr) return Astro.redirect('/login');
 
 const canManage = can(Astro.locals, 'technicians.manage');
 const { id } = Astro.params;
+const order = Astro.url.searchParams.get('order');
 const isNew = id === 'new';
 const errorCode = Astro.url.searchParams.get('error');
 
@@ -44,7 +45,8 @@ if (canManage) {
       db,
       engr.orgId,
       ['TECHNICIAN'],
-      technician?.portalUserId,
+      // Only list available logins and the current link. Null would include other teams' logins.
+      technician?.portalUserId ?? '',
     );
   }
 }
@@ -92,11 +94,12 @@ const t = technician;
       <form method="post" action="/api/admin/technicians" class="engr-formgrid engr-formgrid--setup">
         {!isNew && <input type="hidden" name="id" value={t!.id} />}
         <div class="engr-field">
+          {isNew && contractorScope && order && <input type="hidden" name="order" value={order} />}
           <label for="contractor_id">Contractor</label>
           <select id="contractor_id" class="engr-select" name="contractor_id" required>
             <option value="">Select a contractor</option>
             {contractors.map((co) => (
-              <option value={co.id} selected={t?.contractorId === co.id}>
+              <option value={co.id} selected={(t?.contractorId ?? contractorScope) === co.id}>
                 {co.label}
               </option>
             ))}
@@ -114,7 +117,7 @@ const t = technician;
               </option>
             ))}
           </select>
-          <p class="engr-field__hint">Only active users with the Technician role are listed.</p>
+          <p class="engr-field__hint">Link an active account with the Technician role before assigning work. If the account is missing, ask an administrator to create it.</p>
         </div>
         <div class="engr-field">
           <label for="full_name">Name</label>

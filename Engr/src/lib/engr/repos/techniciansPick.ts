@@ -4,6 +4,19 @@
  */
 import type { Client } from '@libsql/client/web';
 
+// Keep the directory, picker and write-time guard in sync. t is a technician.
+export const technicianReady = `t.status = 'ACTIVE' AND t.deleted_at IS NULL AND EXISTS (
+  SELECT 1 FROM users u
+  JOIN user_roles ur ON ur.user_id = u.id
+  JOIN roles role ON role.id = ur.role_id AND (role.org_id IS NULL OR role.org_id = u.org_id)
+  JOIN role_permissions rp ON rp.role_id = role.id
+  JOIN permissions p ON p.id = rp.permission_id
+  WHERE u.id = t.portal_user_id AND u.org_id = t.org_id
+    AND u.status = 'ACTIVE' AND u.deleted_at IS NULL AND role.code = 'TECHNICIAN'
+    AND p.key IN ('workorder.view', 'workorder.execute')
+  GROUP BY u.id HAVING COUNT(DISTINCT p.key) = 2
+)`;
+
 export interface TechnicianOption {
   id: string;
   name: string;
@@ -15,8 +28,8 @@ export async function listTechniciansForContractor(
   contractorId: string,
 ): Promise<TechnicianOption[]> {
   const res = await db.execute({
-    sql: `SELECT id, full_name FROM technicians
-           WHERE org_id = ? AND contractor_id = ? AND deleted_at IS NULL AND status = 'ACTIVE'
+    sql: `SELECT t.id, t.full_name FROM technicians t
+           WHERE t.org_id = ? AND t.contractor_id = ? AND ${technicianReady}
         ORDER BY full_name`,
     args: [orgId, contractorId],
   });

@@ -57,6 +57,13 @@ const { getDashboardCharts } = await import('../src/lib/engr/repos/analytics.ts'
 const { getJobCard, listSpares } = await import('../src/lib/engr/repos/jobCards.ts');
 const { workOrderPath } = await import('../src/lib/engr/workOrderPath.ts');
 const { listInApp } = await import('../src/lib/engr/repos/notifications.ts');
+const { POST: staffOrder } = await import('../src/pages/engr/api/workorders/[id]/assign-technician.ts');
+const { POST: techDecision } = await import('../src/pages/engr/api/workorders/[id]/technician-decision.ts');
+const { POST: remind } = await import('../src/pages/engr/api/workorders/[id]/assignment-reminder.ts');
+const { listTechniciansForContractor } = await import('../src/lib/engr/repos/techniciansPick.ts');
+const { listTechniciansAdmin } = await import('../src/lib/engr/repos/adminTechnicians.ts');
+const { getSla, updateSla, createSla, listSlasAdmin } = await import('../src/lib/engr/repos/adminSlas.ts');
+const { assignmentDeadline, technicianLabel, nextStep } = await import('../src/lib/engr/workOrderGuidance.ts');
 hooks.deregister();
 
 const manager = {
@@ -546,3 +553,109 @@ for (const decision of ['return', 'cancel', 'approve']) {
     }
   });
 }
+
+async function assignmentSetup(t: import('node:test').TestContext) {
+  const db = await setup(t);
+  await db.executeMultiple(`
+    INSERT INTO user_roles(user_id,role_id) SELECT 'vendor',id FROM roles WHERE code='CONTRACTOR' AND org_id IS NULL;
+    INSERT INTO user_roles(user_id,role_id) SELECT 'tech',id FROM roles WHERE code='TECHNICIAN' AND org_id IS NULL;
+    INSERT INTO contractors(id,org_id,name) VALUES ('other','o','Other team');
+    INSERT INTO technicians(id,org_id,contractor_id,full_name) VALUES ('empty','o','v','Unlinked');
+    INSERT INTO work_orders(id,org_id,wo_no,station_id,created_by,contractor_id,status,contractor_accepted_at)
+      VALUES ('a','o','WO-A','s','creator','v','CONTRACTOR_ACCEPTED','2026-01-01T06:00:00Z');
+  `);
+  return db;
+}
+
+test('assignment requires the owning contractor and a working technician login on that team', async t => {
+  const db = await assignmentSetup(t);
+  const contractor = { ...manager, roles: ['CONTRACTOR'], userId: 'vendor',
+    perms: ['workorder.view','workorder.assign_technician'] };
+  const assignTo = (technician_id: string, actor = contractor) =>
+    post(staffOrder, 'a', actor, { technician_id });
+  assert.equal((await assignTo('t', manager)).status, 403);
+  assert.equal((await assignTo('t', { ...contractor, userId: 'creator' })).status, 403);
+  assert.equal((await assignTo('empty')).status, 422);
+  for (const change of [
+    "UPDATE technicians SET contractor_id='other' WHERE id='t'",
+    "UPDATE technicians SET contractor_id='v',status='INACTIVE' WHERE id='t'",
+    "UPDATE technicians SET status='ACTIVE' WHERE id='t'; UPDATE users SET status='SUSPENDED' WHERE id='tech'",
+    "UPDATE users SET status='ACTIVE' WHERE id='tech'; DELETE FROM user_roles WHERE user_id='tech'",
+  ]) {
+    await db.executeMultiple(change);
+    assert.deepEqual(await listTechniciansForContractor(db,'o','v'), []);
+    assert.equal((await assignTo('t')).status, 422);
+  }
+  assert.equal((await db.execute('SELECT id FROM notifications')).rows.length, 0);
+  await db.execute("INSERT INTO user_roles(user_id,role_id) SELECT 'tech',id FROM roles WHERE code='TECHNICIAN' AND org_id IS NULL");
+  assert.deepEqual((await listTechniciansForContractor(db, 'o', 'v')).map(t => t.id), ['t']);
+  assert.deepEqual((await listTechniciansAdmin(db, 'o', 'v')).filter(t => t.ready).map(t => t.id), ['t']);
+  assert.equal((await assignTo('t')).status, 200);
+  assert.equal((await assignTo('t')).status, 409);
+  const tech = { ...manager, roles: ['TECHNICIAN'], userId: 'tech', perms: ['workorder.execute','workorder.view'] };
+  assert.equal((await post(techDecision, 'a', tech, {})).status, 422);
+  const decline = await post(techDecision, 'a', tech, { decision: 'reject' }, true);
+  assert.equal(decline.headers.get('location'), '/technician/workorders?declined=1');
+  assert.equal(await getWorkOrderForActor(db,'o','a','technician','tech'), null);
+  assert.equal((await assignTo('t')).status, 200);
+  assert.equal((await post(techDecision, 'a', tech, { decision: 'accept' })).status, 200);
+  const row = (await listForEngineer(db, 'o'))[0];
+  assert.equal(nextStep(row)[0], 'Technician');
+  assert.equal(nextStep({ ...row, arrivalPending: true })[0], 'Location manager');
+});
+
+test('manager reminders are tenant-scoped, rate limited and audited without changing the order', async t => {
+  const db = await assignmentSetup(t);
+  const send = (actor = manager, contractor_id = 'v') => post(remind, 'a', actor, { contractor_id });
+  assert.equal((await send({ ...manager, orgId: 'x' })).status, 409);
+  assert.equal((await send({ ...manager, perms: ['workorder.view'] })).status, 403);
+  assert.equal((await send({ ...manager, roles: ['CONTRACTOR'] })).status, 403);
+  assert.equal((await send(manager, 'other')).status, 409);
+  await db.execute("UPDATE contractors SET portal_user_id=NULL WHERE id='v'");
+  assert.equal((await send()).status, 409);
+  await db.execute("UPDATE contractors SET portal_user_id='vendor' WHERE id='v'");
+  assert.equal((await send()).status, 202);
+  assert.equal((await send()).status, 429);
+  const queued = (await db.execute('SELECT * FROM notifications')).rows;
+  assert.equal(queued.length, 1);
+  assert.equal(queued[0].recipient_contractor_id, 'v');
+  assert.equal(queued[0].entity_id, 'a');
+  assert.equal(queued[0].entity_type, 'work_order');
+  assert.equal((await db.execute("SELECT actor_user_id FROM audit_logs WHERE action='workorder.assignment_reminder'")).rows[0].actor_user_id, 'manager');
+  assert.equal((await listForEngineer(db,'o'))[0].status, 'CONTRACTOR_ACCEPTED');
+  await db.execute("UPDATE audit_logs SET created_at='2020-01-01T00:00:00Z'");
+  assert.equal((await send()).status, 202);
+  await db.execute("UPDATE work_orders SET status='CANCELLED'");
+  assert.equal((await send()).status, 409);
+});
+
+test('only the selected SLA assignment target drives pending deadlines, with distinct handoffs', async t => {
+  const db = await assignmentSetup(t);
+  const input = { name: 'Urgent', responseHours: 1, resolutionHours: 10, assignmentHours: 2, isDefault: true };
+  const result = await createSla(db, manager, input);
+  assert.ok(result.ok && result.id);
+  const id = result.id;
+  const list = async () => (await listForEngineer(db,'o'))[0];
+  assert.equal(assignmentDeadline(await list()), null);
+  await db.execute({ sql: 'UPDATE work_orders SET sla_id = ?', args: [id] });
+  const row = await list();
+  const due = Date.parse('2026-01-01T08:00:00Z');
+  assert.equal(assignmentDeadline(row, due)?.overdue, false);
+  assert.equal(assignmentDeadline(row, due + 1)?.overdue, true);
+  assert.match(assignmentDeadline(row, due + 1)!.text, /11:00 EAT/);
+  const detail = (await getWorkOrderForActor(db,'o','a','org','manager'))!;
+  assert.equal(detail.assignmentDueAt, row.assignmentDueAt);
+  assert.equal(technicianLabel(row), 'Awaiting contractor assignment');
+  assert.equal(technicianLabel({ ...row, status: 'CANCELLED' }), 'Not applicable');
+  assert.equal(technicianLabel({ ...row, status: 'CONTRACTOR_NOTIFIED' }), 'Awaiting contractor acceptance');
+  assert.equal(nextStep({ ...row, source: 'LPO', status: 'CREATED' })[0], 'Procurement');
+  assert.deepEqual(workHistory({ ...detail, status: 'CONTRACTOR_REJECTED' }).map(s => s.label),
+    ['Created', 'Contractor declined']);
+  assert.equal(technicianLabel({ ...row, status: 'CONTRACTOR_REJECTED' }), 'Contractor declined');
+  assert.equal(assignmentDeadline({ ...row, status: 'TECH_ASSIGNED' }), null);
+  assert.equal((await updateSla(db,manager,id,{ ...input, assignmentHours: -1 })).ok, false);
+  assert.equal((await getSla(db,'o',id))?.assignmentHours, 2);
+  assert.ok((await updateSla(db,manager,id,{ ...input, assignmentHours: null })).ok);
+  assert.equal((await listSlasAdmin(db,'o'))[0].assignmentHours, null);
+  assert.equal(assignmentDeadline(await list()), null);
+});

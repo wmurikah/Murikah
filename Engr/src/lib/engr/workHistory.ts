@@ -11,6 +11,7 @@ export type History = Pick<
   | 'onsiteAt'
   | 'closedAt'
   | 'cancelledAt'
+  | 'declinedAt'
 >;
 
 export function workHistory(wo: History) {
@@ -21,6 +22,9 @@ export function workHistory(wo: History) {
     { label: 'Technician accepted', at: wo.techAcceptedAt },
     { label: 'On site', at: wo.onsiteAt },
   ];
+  if (wo.status === 'CONTRACTOR_REJECTED') {
+    return [{ label: 'Created', at: wo.createdAt }, { label: 'Contractor declined', at: wo.declinedAt }];
+  }
   if (wo.status === 'CANCELLED') {
     return [
       ...stages.filter(

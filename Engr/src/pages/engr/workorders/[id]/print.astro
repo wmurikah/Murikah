@@ -1,6 +1,7 @@
 ---
 export const prerender = false;
 
+import { technicianLabel, assignmentDeadline, workStatus } from '@engr/workOrderGuidance';
 import { workHistory } from '@engr/workHistory';
 import HistoryTime from '@/components/engr/HistoryTime.astro';
 import { workOrderPath } from '@engr/workOrderPath';
@@ -25,6 +26,7 @@ const wo = await getWorkOrderForActor(
 if (!wo) return new Response('Work order not found', { status: 404 });
 Astro.response.headers.set('Cache-Control', 'private, no-store');
 const pin = stationMapUrl(wo);
+const deadline = assignmentDeadline(wo);
 const milestones = workHistory(wo);
 ---
 
@@ -44,7 +46,7 @@ const milestones = workHistory(wo);
       <header>
         <strong>{orgDisplayName(actor.orgName, actor.orgSlug)}</strong>
         <h1>Work order {wo.woNo}</h1>
-        <p>{wo.status.replaceAll('_', ' ')} · {wo.source.replaceAll('_', ' ')} {wo.requestNo}</p>
+        <p>{workStatus(wo.status)} · {wo.source.replaceAll('_', ' ')} {wo.requestNo}</p>
       </header>
       <h2>Scope of work</h2>
       <p>{wo.scope || wo.equipment || wo.source.replaceAll('_', ' ')}</p>
@@ -57,12 +59,13 @@ const milestones = workHistory(wo);
           <dt>Map pin</dt><dd><a href={pin}>{wo.latitude}, {wo.longitude}</a></dd>
         </Fragment>}
         <dt>Contractor</dt><dd>{wo.contractorName ?? 'Unassigned'}</dd>
-        <dt>Technician</dt><dd>{wo.technicianName ?? 'Unassigned'}</dd>
+        <dt>Technician</dt><dd>{technicianLabel(wo)}</dd>
+        {deadline && <Fragment><dt>Assignment</dt><dd>{deadline.text}</dd></Fragment>}
         {wo.slaName && <Fragment><dt>Service level</dt><dd>{wo.slaName}</dd></Fragment>}
       </dl>
       <h2>Work history</h2>
       <dl>
-        {milestones.map(({ label, at }) => (at || label === 'Cancelled') && (
+        {milestones.map(({ label, at }) => (at || label === 'Cancelled' || label === 'Contractor declined') && (
           <Fragment><dt>{label}</dt><dd><HistoryTime at={at} /></dd></Fragment>
         ))}
       </dl>

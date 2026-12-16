@@ -82,6 +82,7 @@ if (allowed) {
               <th scope="col">Contractor</th>
               <th scope="col">Phone</th>
               <th scope="col">Status</th>
+              <th scope="col">Work orders</th>
             </tr>
           </thead>
           <tbody>
@@ -95,6 +96,7 @@ if (allowed) {
                 <td>
                   <span class="engr-status">{r.status}</span>
                 </td>
+                <td>{r.ready ? 'Ready to assign' : r.status !== 'ACTIVE' ? 'Inactive' : 'Check technician portal access'}</td>
               </tr>
             ))}
           </tbody>

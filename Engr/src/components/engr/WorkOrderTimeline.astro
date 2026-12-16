@@ -15,7 +15,7 @@ const steps = workHistory(wo);
       <li class:list={['engr-timeline__step', s.at && 'engr-timeline__step--done']}>
         <span class="engr-timeline__label">{s.label}</span>
         <span class="engr-timeline__at">
-          {s.at || wo.status === 'CANCELLED' ? <HistoryTime at={s.at} /> : 'Pending'}
+          {s.at || wo.status === 'CANCELLED' || wo.status === 'CONTRACTOR_REJECTED' ? <HistoryTime at={s.at} /> : 'Pending'}
         </span>
       </li>
     ))

@@ -30,6 +30,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
   const id = str(body.id).trim();
   const input: SlaInput = {
     name: str(body.name).trim(),
+    assignmentHours: 'assignment_hours' in body ? hours(body.assignment_hours) : undefined,
     responseHours: hours(body.response_hours),
     resolutionHours: hours(body.resolution_hours),
     isDefault: str(body.is_default) === 'on' || str(body.is_default) === '1',

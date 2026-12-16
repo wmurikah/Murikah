@@ -32,6 +32,8 @@ if (allowed) {
       <h1>Contractor inbox</h1>
       <p class="engr-lead">{actionOnly ? 'Only work orders awaiting your action.' : 'Work orders assigned to you to accept and staff.'}</p>
     </div>
+    {rows.some(r => r.assignmentDueAt && Date.parse(r.assignmentDueAt) < Date.now()) &&
+      <a class="engr-btn engr-btn--secondary" href="/workorders?queue=overdue">Overdue assignments</a>}
     {allowed && (actionOnly
       ? <a class="engr-btn engr-btn--secondary" href="/contractor/workorders">All work orders</a>
       : <ActionQueueLink href="/contractor/workorders?queue=action" label="Needs action" countKeys={['workorders']} />)}

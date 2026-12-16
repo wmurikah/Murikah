@@ -5,6 +5,7 @@
 import type { Client } from '@libsql/client/web';
 import type { StationPin } from '../stationPin';
 import { portalActions, contractorReady, requestDraft, pendingArrival, type DraftInfo } from './workOrderQueues.ts';
+import { assignmentKey } from './adminSlas.ts';
 import { enqueue } from '../notify';
 import type { WoStatus } from '../workflow/workOrderState';
 
@@ -246,6 +247,8 @@ export interface WorkOrderListRow {
   scope: string | null;
   priority: string | null;
   draft?: DraftInfo;
+  source: string;
+  assignmentDueAt: string | null;
   arrivalPending: boolean;
   id: string;
   woNo: string;
@@ -269,7 +272,6 @@ export interface WorkOrderDetail extends WorkOrderListRow, StationPin {
   slaName: string | null;
   requestId: string | null;
   requestNo: string | null;
-  source: string;
   assignmentBasis: string;
   createdBy: string;
   contractorAcceptedAt: string | null;
@@ -278,13 +280,18 @@ export interface WorkOrderDetail extends WorkOrderListRow, StationPin {
   onsiteAt: string | null;
   closedAt: string | null;
   cancelledAt: string | null;
+  declinedAt: string | null;
 }
 
 const DRAFT_FIELDS = `CASE WHEN ${requestDraft} THEN wo.request_id END AS draft_request,
   CASE WHEN ${requestDraft} THEN (${contractorReady}) END AS draft_ready`;
 
+const assignmentFields = `wo.contractor_accepted_at, CASE WHEN wo.status = 'CONTRACTOR_ACCEPTED'
+  THEN (SELECT value_json FROM org_settings os WHERE os.org_id = wo.org_id
+    AND os.key = '${assignmentKey}' || wo.sla_id) END AS assignment_hours`;
+
 const listSelect = (internal = false) => `
-  SELECT wo.id, wo.wo_no, wo.status, wo.created_at,
+  SELECT wo.id, wo.wo_no, wo.status, wo.created_at, wo.source, ${assignmentFields},
          (${pendingArrival}) AS arrival_pending,
          ${internal ? 'wo.created_by, ' + DRAFT_FIELDS + ',' : ''}
          s.name AS station_name,
@@ -300,7 +307,11 @@ const listSelect = (internal = false) => `
    WHERE wo.org_id = ? AND wo.deleted_at IS NULL`;
 
 function mapListRow(row: Record<string, unknown>): WorkOrderListRow {
+  const hours = Number(row.assignment_hours);
+  const due = new Date(Date.parse(String(row.contractor_accepted_at)) + hours * 3600000);
   return {
+    source: String(row.source),
+    assignmentDueAt: hours > 0 && Number.isFinite(due.getTime()) ? due.toISOString() : null,
     id: String(row.id),
     scope: row.scope == null ? null : String(row.scope),
     priority: row.priority == null ? null : String(row.priority),
@@ -416,8 +427,13 @@ export async function getWorkOrderDetail(
                  (${pendingArrival}) AS arrival_pending,
                  ${internal ? DRAFT_FIELDS + ',' : ''}
                  wo.created_by, wo.station_id, wo.contractor_id, wo.technician_id, wo.sla_id,
-                 wo.request_id, wo.contractor_accepted_at, wo.tech_assigned_at, wo.tech_accepted_at,
+                 wo.request_id, ${assignmentFields}, wo.tech_assigned_at, wo.tech_accepted_at,
                  wo.onsite_at, wo.closed_at,
+                 CASE WHEN wo.status = 'CONTRACTOR_REJECTED' THEN (
+                   SELECT MAX(a.created_at) FROM audit_logs a
+                    WHERE a.org_id = wo.org_id AND a.entity_type = 'work_order'
+                      AND a.entity_id = wo.id AND a.action = 'contractor_reject'
+                 ) END AS declined_at,
                  CASE WHEN wo.status = 'CANCELLED' THEN (
                    SELECT MAX(a.created_at) FROM audit_logs a
                     WHERE a.org_id = wo.org_id AND a.entity_type = 'work_order'
@@ -472,6 +488,7 @@ export async function getWorkOrderDetail(
     techAssignedAt: row.tech_assigned_at == null ? null : String(row.tech_assigned_at),
     techAcceptedAt: row.tech_accepted_at == null ? null : String(row.tech_accepted_at),
     onsiteAt: row.onsite_at == null ? null : String(row.onsite_at),
+    declinedAt: row.declined_at == null ? null : String(row.declined_at),
     cancelledAt: row.cancelled_at == null ? null : String(row.cancelled_at),
     closedAt: row.closed_at == null ? null : String(row.closed_at),
   };

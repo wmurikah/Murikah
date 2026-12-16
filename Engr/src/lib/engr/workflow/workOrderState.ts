@@ -17,6 +17,7 @@
  * itself never lets one portal actor operate another actor's work order.
  */
 import type { Client } from '@libsql/client/web';
+import { technicianReady } from '../repos/techniciansPick.ts';
 import { enqueue } from '../notify';
 import { eatDateString, nextDueDate, type PmFrequency } from '../time';
 
@@ -284,6 +285,22 @@ export async function applyTransition(
 
   const tx = await db.transaction('write');
   try {
+    // Validate eligibility inside the same write transaction as the assignment.
+    if (action === 'assign_technician') {
+      const eligible = await tx.execute({
+        sql: `SELECT 1 FROM work_orders wo
+                JOIN contractors c ON c.org_id = wo.org_id AND c.id = wo.contractor_id
+                JOIN technicians t ON t.org_id = wo.org_id AND t.contractor_id = c.id
+               WHERE wo.org_id = ? AND wo.id = ? AND wo.deleted_at IS NULL
+                 AND c.portal_user_id = ? AND c.deleted_at IS NULL AND c.status = 'ACTIVE'
+                 AND t.id = ? AND ${technicianReady}`,
+        args: [orgId, core.id, ctx.userId, payload.technicianId!],
+      });
+      if (!eligible.rows.length) {
+        await tx.rollback();
+        return { ok: false, code: 'invalid', message: 'Choose an active technician on your team with a working Technician portal account.' };
+      }
+    }
     // 1. Guarded status update (optimistic concurrency on the status we read).
     const sets: string[] = ['status = ?'];
     const args: (string | number | null)[] = [spec.to];
