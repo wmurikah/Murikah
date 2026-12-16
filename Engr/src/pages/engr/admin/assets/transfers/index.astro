@@ -30,7 +30,7 @@ if (allowed) rows = await listTransfers(await getDb(getEngrEnv(), Astro.locals),
     <p class="engr-empty">No asset transfers yet.</p>
   ) : (
     <div class="engr-tablewrap">
-      <table class="engr-table" aria-label="Asset transfers">
+      <table data-register class="engr-table" aria-label="Asset transfers">
         <thead>
           <tr>
             <th>Asset</th><th>From location</th><th>To location</th>

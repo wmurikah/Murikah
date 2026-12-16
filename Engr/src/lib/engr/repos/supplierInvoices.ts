@@ -31,7 +31,7 @@ export async function listSupplierInvoices(
             JOIN bills b ON b.id = i.bill_id AND b.org_id = i.org_id
             JOIN contractors c ON c.id = i.contractor_id AND c.org_id = i.org_id
            WHERE i.org_id = ? AND (? IS NULL OR i.contractor_id = ?)
-        ORDER BY i.created_at DESC LIMIT 200`,
+        ORDER BY i.created_at DESC`,
     args: [orgId, contractorId, contractorId],
   });
   return result.rows.map((r) => ({

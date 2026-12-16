@@ -5,6 +5,7 @@
  */
 import type { Client } from '@libsql/client/web';
 import { insertUpload, type Upload } from './attachments.ts';
+import { requestActions } from './navigationPending.ts';
 import type { StationPin } from '../stationPin.ts';
 
 export type Priority = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
@@ -33,6 +34,9 @@ export interface CategoryOption {
 }
 
 export interface RequestDetail extends StationPin {
+  stationId: string;
+  rejectionReason: string | null;
+  followUpTo: string | null;
   id: string;
   requestNo: string;
   stationName: string;
@@ -51,6 +55,7 @@ export interface RequestDetail extends StationPin {
 export interface AssetOption {
   id: string;
   stationId: string;
+  categoryId: string | null;
   label: string;
 }
 
@@ -63,6 +68,7 @@ export interface RequestAttachment {
 }
 
 export interface CreateRequestInput {
+  followUpTo?: string;
   upload?: Upload | null;
   orgId: string;
   raisedBy: string;
@@ -82,20 +88,20 @@ export interface CreatedRequest {
   requestNo: string;
 }
 
-// The engineer queue. Default scope is the requests assigned to the current
-// engineer; scope 'all' shows every open request for the org. Open means not
-// closed or cancelled. Sorted by priority, then by age (oldest first).
+export type RequestView = 'all' | 'open' | 'action' | 'progress' | 'history';
 export async function listQueue(
   db: Client,
   orgId: string,
   engineerId: string,
   scope: 'mine' | 'all',
-  limit = 100,
+  limit = -1,
   filters: {
     priority?: string;
     station?: string;
     from?: string;
     to?: string;
+    view?: RequestView;
+    perms?: readonly string[];
     stationManagerId?: string;
   } = {},
 ): Promise<QueueRow[]> {
@@ -103,11 +109,16 @@ export async function listQueue(
   const mine = scope === 'mine' && !stationManagerId;
   const dated = Boolean(filters.from || filters.to);
   const args: (string | number)[] = [orgId];
-  // A dated window is a historical view (a drill from the trend chart), so it
-  // shows every request raised in that period; the undated view is the live
-  // queue and shows only open requests.
-  let where = `sr.org_id = ?
-             AND sr.deleted_at IS NULL${dated ? '' : `\n             AND sr.status NOT IN ('CLOSED','CANCELLED')`}`;
+  const view = filters.view ?? (dated ? 'all' : 'open');
+  let where = 'sr.org_id = ? AND sr.deleted_at IS NULL';
+  if (view !== 'all') {
+    where += ` AND sr.status ${view === 'history' ? '' : 'NOT'} IN ('CLOSED','CANCELLED','REJECTED')`;
+    if (view === 'action' || view === 'progress') {
+      const actions = requestActions(engineerId, stationManagerId ? [] : (filters.perms ?? []));
+      where += ` AND ${view === 'progress' ? 'NOT' : ''} (${actions.sql})`;
+      args.push(...actions.args);
+    }
+  }
   if (mine) {
     where += ' AND sr.assigned_engineer_id = ?';
     args.push(engineerId);
@@ -138,12 +149,12 @@ export async function listQueue(
                  sr.priority AS priority, sr.status AS status, sr.created_at AS created_at,
                  s.name AS station_name
             FROM service_requests sr
-            JOIN stations s ON s.id = sr.station_id
+            JOIN stations s ON s.id = sr.station_id AND s.org_id = sr.org_id
            WHERE ${where}
         ORDER BY CASE sr.priority
                    WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1
                    WHEN 'MEDIUM' THEN 2 ELSE 3 END,
-                 sr.created_at ASC
+                 sr.created_at ASC, sr.id
            LIMIT ?`,
     args,
   });
@@ -196,9 +207,9 @@ export async function listAssetOptions(
   stationManagerId?: string,
 ): Promise<AssetOption[]> {
   const res = await db.execute({
-    sql: `SELECT a.id AS id, a.station_id AS station_id, a.tag AS tag, a.name AS name, s.name AS station_name
+    sql: `SELECT a.id AS id, a.station_id AS station_id, a.category_id, a.tag AS tag, a.name AS name, s.name AS station_name
             FROM assets a
-            JOIN stations s ON s.id = a.station_id
+            JOIN stations s ON s.id = a.station_id AND s.org_id = a.org_id
            WHERE a.org_id = ? AND a.deleted_at IS NULL
              AND (? IS NULL OR s.station_manager_id = ?)
         ORDER BY s.name, a.name`,
@@ -207,6 +218,7 @@ export async function listAssetOptions(
   return res.rows.map((r) => ({
     id: String(r.id),
     stationId: String(r.station_id),
+    categoryId: r.category_id == null ? null : String(r.category_id),
     label: `${String(r.tag)} - ${String(r.name)} (${String(r.station_name)})`,
   }));
 }
@@ -241,12 +253,15 @@ export async function getRequestById(
   const res = await db.execute({
     sql: `SELECT sr.id AS id, sr.request_no AS request_no, sr.issue AS issue,
                  sr.nature_of_breakdown AS nature_of_breakdown, sr.priority AS priority,
-                 sr.status AS status, sr.is_repeat_call AS is_repeat_call, sr.raised_by,
+                 sr.status AS status, sr.is_repeat_call AS is_repeat_call, sr.raised_by, sr.station_id, sr.rejection_reason,
+                 (SELECT json_extract(after_json,'$.follow_up_to') FROM audit_logs
+                    WHERE org_id = sr.org_id AND entity_type = 'service_request' AND entity_id = sr.id
+                    AND action = 'requests.create' AND json_valid(after_json) LIMIT 1) AS follow_up_to,
                  sr.created_at AS created_at, s.name AS station_name, s.latitude, s.longitude,
                  a.tag AS asset_tag, a.name AS asset_name,
                  c.name AS category_name, e.full_name AS engineer_name
             FROM service_requests sr
-            JOIN stations s ON s.id = sr.station_id
+            JOIN stations s ON s.id = sr.station_id AND s.org_id = sr.org_id
             LEFT JOIN assets a ON a.id = sr.asset_id
             LEFT JOIN asset_categories c ON c.id = sr.category_id
             LEFT JOIN users e ON e.id = sr.assigned_engineer_id
@@ -272,6 +287,10 @@ export async function getRequestById(
     assetName,
     categoryName: row.category_name == null ? null : String(row.category_name),
     assignedEngineerName: row.engineer_name == null ? null : String(row.engineer_name),
+    stationId: String(row.station_id),
+    rejectionReason:
+      row.status === 'REJECTED' && row.rejection_reason ? String(row.rejection_reason) : null,
+    followUpTo: row.follow_up_to ? String(row.follow_up_to) : null,
     raisedBy: String(row.raised_by),
     issue: String(row.issue),
     natureOfBreakdown: row.nature_of_breakdown === null ? null : String(row.nature_of_breakdown),
@@ -337,7 +356,9 @@ export async function createRequest(
               input.assignedEngineerId ?? null,
             ],
           },
-          ...(input.upload ? [insertUpload(input.orgId, input.raisedBy, 'service_request', id, input.upload)] : []),
+          ...(input.upload
+            ? [insertUpload(input.orgId, input.raisedBy, 'service_request', id, input.upload)]
+            : []),
           {
             sql: `INSERT INTO audit_logs
                     (org_id, actor_user_id, action, entity_type, entity_id, after_json)
@@ -346,7 +367,11 @@ export async function createRequest(
               input.orgId,
               input.raisedBy,
               id,
-              JSON.stringify({ request_no: requestNo, status: 'OPEN' }),
+              JSON.stringify({
+                request_no: requestNo,
+                status: 'OPEN',
+                follow_up_to: input.followUpTo,
+              }),
             ],
           },
         ],

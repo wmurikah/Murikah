@@ -1,15 +1,5 @@
 ---
-/**
- * An accessible donut chart, rendered server-side as inline SVG (no client
- * runtime). A thick ring (cutout about 58 percent) with the total in the centre
- * hole, and external boxed leader-line callouts instead of a side legend: a short
- * radial leader from each slice to a compact rounded box outside the ring,
- * showing the category, value and share, laid out in two vertical columns and
- * distributed so none overlap or clip. Each slice and its callout box link into
- * the filtered list behind it (drill-through). Below the callout layout's minimum
- * width a container query falls back to a compact donut with an inline legend.
- * A visually-hidden table carries the same data for assistive tech.
- */
+// Decorative ring and a single ordered, interactive legend at every width.
 import type { ChartDatum } from '@engr/repos/analytics';
 
 interface Props {
@@ -31,14 +21,7 @@ const total = data.reduce((sum, d) => sum + d.value, 0);
 const present = data.filter((d) => d.value > 0);
 const hasData = present.length > 0 && total > 0;
 
-// Keep the chart clean: with many small categories, fold the smallest into one
-// "Other" callout (which is informational, not a drill link).
-let source: ChartDatum[] = present;
-if (present.length > 10) {
-  const sorted = [...present].sort((a, b) => b.value - a.value);
-  const other = sorted.slice(9).reduce((sum, d) => sum + d.value, 0);
-  source = [...sorted.slice(0, 9), { label: 'Other', value: other }];
-}
+const source = present;
 
 interface Slice {
   label: string;
@@ -159,9 +142,6 @@ const placed: Placed[] = hasData ? [...placeSide('left'), ...placeSide('right')]
 const miniR = 52;
 const miniRIN = 30;
 const miniArcs = slices.map((s) => ({ ...s, arc: sectorPath(60, 60, miniR, miniRIN, s.a0, s.a1) }));
-const ariaSummary = `${title}. ${slices
-  .map((s) => `${s.label} ${s.value}, ${s.pctText}`)
-  .join('; ')}. Total ${total} ${unit}.`;
 ---
 
 <figure class="engr-chart engr-chart--donut">
@@ -179,14 +159,14 @@ const ariaSummary = `${title}. ${slices
           <svg
             viewBox={`0 0 ${W} ${H}`}
             class="engr-donutwide__svg"
-            role="img"
-            aria-label={ariaSummary}
+            aria-hidden="true"
+            focusable="false"
           >
             {/* leader lines, behind everything */}
             {placed.map((p) => (
               <path d={p.leader} fill="none" stroke={p.colour} stroke-width="1" opacity="0.7" />
             ))}
-            {/* ring slices (clickable, not in the tab order; the box carries the name) */}
+            {/* ring slices */}
             {single ? (
               <circle
                 cx={cxW}
@@ -197,15 +177,7 @@ const ariaSummary = `${title}. ${slices
                 stroke-width={R - RIN}
               />
             ) : (
-              placed.map((p) =>
-                p.href ? (
-                  <a href={p.href} tabindex={-1} aria-hidden="true">
-                    <path d={p.arc} fill={p.colour} class="engr-donut__slice" />
-                  </a>
-                ) : (
-                  <path d={p.arc} fill={p.colour} class="engr-donut__slice" />
-                ),
-              )
+              placed.map((p) => <path d={p.arc} fill={p.colour} class="engr-donut__slice" />)
             )}
             {/* centre total and unit caption */}
             <text class="engr-donut__total" x={cxW} y={cyW - 2} text-anchor="middle">
@@ -235,24 +207,7 @@ const ariaSummary = `${title}. ${slices
                   </text>
                 </>
               );
-              return p.href ? (
-                <a
-                  href={p.href}
-                  class="engr-callout"
-                  aria-label={`${p.label}: ${p.valueText}, ${p.pctText}`}
-                >
-                  <title>{p.label}</title>
-                  {inner}
-                </a>
-              ) : (
-                <g
-                  class="engr-callout"
-                  role="group"
-                  aria-label={`${p.label}: ${p.valueText}, ${p.pctText}`}
-                >
-                  {inner}
-                </g>
-              );
+              return <g class="engr-callout">{inner}</g>;
             })}
           </svg>
         </div>
@@ -262,8 +217,8 @@ const ariaSummary = `${title}. ${slices
           <svg
             viewBox="0 0 120 120"
             class="engr-donutmini__svg"
-            role="img"
-            aria-label={ariaSummary}
+            aria-hidden="true"
+            focusable="false"
           >
             {single ? (
               <circle
@@ -284,57 +239,36 @@ const ariaSummary = `${title}. ${slices
               {unit}
             </text>
           </svg>
-          <ul class="engr-legend engr-legend--wrap">
-            {slices.map((s) => {
-              const body = (
-                <>
-                  <span
-                    class="engr-legend__swatch"
-                    style={`background:${s.colour}`}
-                    aria-hidden="true"
-                  />
-                  <span class="engr-legend__label">{s.label}</span>
-                  <span class="engr-legend__value">
-                    {s.valueText}
-                    <span class="engr-legend__pct"> · {s.pctText}</span>
-                  </span>
-                </>
-              );
-              return (
-                <li>
-                  {s.href ? (
-                    <a class="engr-legend__row" href={s.href}>
-                      {body}
-                    </a>
-                  ) : (
-                    <span class="engr-legend__row">{body}</span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
         </div>
-
-        {/* Accessible data equivalent for the visual callouts. */}
-        <table class="engr-vh">
-          <caption>{title}</caption>
-          <thead>
-            <tr>
-              <th scope="col">Category</th>
-              <th scope="col">{valueHeading}</th>
-              <th scope="col">Share</th>
-            </tr>
-          </thead>
-          <tbody>
-            {slices.map((s) => (
-              <tr>
-                <th scope="row">{s.label}</th>
-                <td>{s.valueText}</td>
-                <td>{s.pctText}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ul class="engr-legend engr-legend--wrap">
+          {slices.map((s) => {
+            const body = (
+              <>
+                <span
+                  class="engr-legend__swatch"
+                  style={`background:${s.colour}`}
+                  aria-hidden="true"
+                />
+                <span class="engr-legend__label">{s.label}</span>
+                <span class="engr-legend__value">
+                  {s.valueText}
+                  <span class="engr-legend__pct"> · {s.pctText}</span>
+                </span>
+              </>
+            );
+            return (
+              <li>
+                {s.href ? (
+                  <a class="engr-legend__row" href={s.href}>
+                    {body}
+                  </a>
+                ) : (
+                  <span class="engr-legend__row">{body}</span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       </div>
     )
   }

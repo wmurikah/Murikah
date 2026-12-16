@@ -41,6 +41,19 @@ const { assignmentReview } = await import('../src/lib/engr/repos/workOrderQueues
 const { listForStationManager, listForEngineer, getWorkOrderForActor } =
   await import('../src/lib/engr/repos/workOrders.ts');
 const { availableActions } = await import('../src/lib/engr/workflow/workOrderState.ts');
+const { POST: intake } = await import('../src/pages/engr/api/requests/index.ts');
+const { POST: finishJob } = await import('../src/pages/engr/api/workorders/[id]/jobcard.ts');
+const { POST: closeJob } = await import('../src/pages/engr/api/workorders/[id]/confirm-closure.ts');
+const { listQueue, getRequestById } = await import('../src/lib/engr/repos/requests.ts');
+const { listForContractor, listForTechnician } =
+  await import('../src/lib/engr/repos/workOrders.ts');
+const { listCostsForOrganisation } = await import('../src/lib/engr/repos/workCosts.ts');
+const { listBillsForOrganisation } = await import('../src/lib/engr/repos/bills.ts');
+const { getDashboard } = await import('../src/lib/engr/repos/dashboard.ts');
+const { getDashboardCharts } = await import('../src/lib/engr/repos/analytics.ts');
+const { getJobCard, listSpares } = await import('../src/lib/engr/repos/jobCards.ts');
+const { workOrderPath } = await import('../src/lib/engr/workOrderPath.ts');
+const { listInApp } = await import('../src/lib/engr/repos/notifications.ts');
 hooks.deregister();
 
 const manager = {
@@ -244,4 +257,210 @@ test('station badge, queue, detail, and transition agree before and after a tech
       .length,
     1,
   );
+});
+
+test('dashboard, registers and action badges agree beyond the former queue limits', async (t) => {
+  const db = await setup(t);
+  await db.executeMultiple(`
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<205)
+    INSERT INTO work_orders(id,org_id,wo_no,station_id,contractor_id,technician_id,status,created_by)
+      SELECT 'wo'||i,'o','WO-'||i,CASE WHEN i<180 THEN 's' ELSE 'b' END,'v','t',
+      CASE i WHEN 1 THEN 'CLOSED' WHEN 2 THEN 'CANCELLED' WHEN 3 THEN 'CONTRACTOR_NOTIFIED' ELSE 'IN_PROGRESS' END,'creator' FROM n;
+    INSERT INTO work_costs(org_id,work_order_id,contractor_id,status)
+      VALUES ('o','wo1','v','PENDING_L1'), ('o','wo1','v','APPROVED');
+    INSERT INTO bills(org_id,bill_no,contractor_id,status)
+      VALUES ('o','B-1','v','PENDING_L3_FC'), ('o','B-2','v','PAID');
+    INSERT INTO service_requests(id,org_id,station_id,raised_by,issue,request_no,status)
+      SELECT 'r'||id,org_id,station_id,created_by,'Valve', 'SR-'||id,
+        CASE id WHEN 'wo1' THEN 'REJECTED' WHEN 'wo2' THEN 'CLOSED' ELSE 'OPEN' END FROM work_orders;
+  `);
+  const actor = { ...manager, perms: [...manager.perms, 'requests.accept'] };
+  const cards = await getDashboard(db, 'o');
+  const charts = await getDashboardCharts(db, 'o');
+  assert.equal((await listForEngineer(db, 'o')).length, 205);
+  assert.equal((await listForEngineer(db, 'x')).length, 0);
+  assert.equal((await listForContractor(db, 'o', 'vendor')).length, 205);
+  assert.equal((await listForContractor(db, 'o', 'manager')).length, 0);
+  assert.equal((await listForStationManager(db, 'o', 'station', false)).length, 179);
+  assert.equal(cards.openWorkOrders.count, 203);
+  for (const d of charts.openWorkByStation) {
+    assert.equal(
+      (await listForEngineer(db, 'o', undefined, d.key, undefined, true)).length,
+      d.value,
+    );
+  }
+  for (const d of charts.workOrdersByStatus) {
+    assert.equal((await listForEngineer(db, 'o', d.key)).length, d.value);
+  }
+  for (const d of charts.requestsByPriority) {
+    assert.equal(
+      (await listQueue(db, 'o', 'manager', 'all', -1, { view: 'all', priority: d.key })).length,
+      d.value,
+    );
+  }
+  for (const d of charts.costPipeline) {
+    assert.equal(
+      (await listCostsForOrganisation(db, 'o', 0, -1, { status: d.key })).length,
+      d.value,
+    );
+  }
+  for (const d of charts.billPipeline) {
+    assert.equal(
+      (await listBillsForOrganisation(db, 'o', 0, -1, { status: d.key })).length,
+      d.value,
+    );
+  }
+  assert.equal(
+    (await listCostsForOrganisation(db, 'o', 0, -1, { pending: true })).length,
+    cards.pendingCostApprovals.count,
+  );
+  assert.equal(
+    (await listBillsForOrganisation(db, 'o', 0, -1, { pending: true })).length,
+    cards.pendingBillApprovals.count,
+  );
+  const actions = await listQueue(db, 'o', 'manager', 'all', -1, {
+    view: 'action',
+    perms: actor.perms,
+  });
+  assert.equal(actions.length, 203);
+  assert.equal(
+    actions.length,
+    (await getPendingNavigationCounts(db, actor, '2026-12-15')).requests,
+  );
+  assert.equal(
+    (
+      await listQueue(db, 'o', 'station', 'all', -1, {
+        view: 'history',
+        stationManagerId: 'station',
+      })
+    ).length,
+    2,
+  );
+  const vendor = {
+    ...manager,
+    userId: 'vendor',
+    roles: ['CONTRACTOR'],
+    perms: ['workorder.view', 'workorder.accept'],
+  };
+  const tech = {
+    ...manager,
+    userId: 'tech',
+    roles: ['TECHNICIAN'],
+    perms: ['workorder.view', 'jobcard.submit'],
+  };
+  assert.equal(
+    (await listForContractor(db, 'o', 'vendor', vendor.perms)).length,
+    (await getPendingNavigationCounts(db, vendor, '2026-12-15')).workorders,
+  );
+  assert.equal(
+    (await listForTechnician(db, 'o', 'tech', tech.perms)).length,
+    (await getPendingNavigationCounts(db, tech, '2026-12-15')).workorders,
+  );
+});
+
+test('request intake validates station, category, upload and linked rejection before creating once', async (t) => {
+  const db = await setup(t);
+  const station = {
+    ...manager,
+    userId: 'station',
+    roles: ['STATION_MANAGER'],
+    perms: ['requests.view', 'requests.create'],
+  };
+  await db.executeMultiple(`
+    INSERT INTO asset_categories(id,org_id,code,name) VALUES ('pump','o','P','Pump'),('tank','o','T','Tank');
+    INSERT INTO assets(id,org_id,station_id,category_id,tag,name) VALUES ('a','o','s','pump','P1','Pump');
+    INSERT INTO service_requests(id,org_id,station_id,raised_by,issue,request_no,status,rejection_reason)
+      VALUES ('old','o','s','station','Pump','SR-1','REJECTED','Check the asset'),
+             ('other','o','b','manager','Valve','SR-2','REJECTED','Other site');
+  `);
+  const send = (values: Record<string, string | File>) => {
+    const body = new FormData();
+    for (const [key, value] of Object.entries({
+      station_id: 's',
+      issue: 'Pump seal',
+      asset_id: 'a',
+      ...values,
+    }))
+      body.set(key, value);
+    return intake({
+      locals: { engr: station },
+      request: new Request('https://demo.test/api/requests', {
+        method: 'POST',
+        headers: { accept: 'application/json' },
+        body,
+      }),
+    } as Parameters<typeof intake>[0]);
+  };
+  assert.equal((await send({ category_id: 'tank' })).status, 422);
+  assert.equal((await send({ station_id: 'b' })).status, 422);
+  assert.equal((await send({ follow_up_to: 'other' })).status, 422);
+  assert.equal((await send({ attachment_file: new File(['invalid'], 'x.jpg') })).status, 422);
+  assert.equal(
+    (await send({ attachment_file: new File([new Uint8Array(2097153)], 'x.jpg') })).status,
+    422,
+  );
+  assert.equal(await getRequestById(db, 'o', 'other', 'station'), null);
+  assert.equal(
+    (await getRequestById(db, 'o', 'old', 'station'))?.rejectionReason,
+    'Check the asset',
+  );
+  const response = await send({ follow_up_to: 'old' });
+  assert.equal(response.status, 201);
+  const created = await getRequestById(db, 'o', (await response.json()).id, 'station');
+  assert.equal(created?.categoryName, 'Pump');
+  assert.equal(created?.followUpTo, 'old');
+  assert.equal((await db.execute('SELECT id FROM service_requests')).rows.length, 3);
+  assert.equal((await send({ asset_id: '', category_id: 'tank' })).status, 201);
+});
+
+test('completion supports zero, one and six spares and a manager review before closure or reopening', async (t) => {
+  const db = await setup(t);
+  const technician = {
+    ...manager,
+    userId: 'tech',
+    roles: ['TECHNICIAN'],
+    perms: ['jobcard.submit', 'workorder.view'],
+  };
+  const station = {
+    ...manager,
+    userId: 'station',
+    roles: ['STATION_MANAGER'],
+    perms: ['jobcard.confirm', 'workorder.view'],
+  };
+  for (const n of [0, 1, 6]) {
+    const id = 'job' + n;
+    await db.execute({
+      sql: "INSERT INTO work_orders(id,org_id,wo_no,station_id,contractor_id,technician_id,status,created_by) VALUES (?,'o',?,'s','v','t','IN_PROGRESS','creator')",
+      args: [id, 'WO-' + n],
+    });
+    const parts = Object.fromEntries(
+      Array.from({ length: n }, (_, i) => ['spare_' + (i + 1) + '_desc', 'Seal ' + i]),
+    );
+    assert.equal(
+      (await post(finishJob, id, technician, { repair_done: 'Repaired pump', ...parts })).status,
+      200,
+    );
+    const card = await getJobCard(db, 'o', id);
+    assert.ok(card?.closureRequestedAt);
+    assert.equal(card.repairDone, 'Repaired pump');
+    assert.equal((await listSpares(db, 'o', card.id)).length, n);
+    assert.equal((await post(closeJob, id, technician, { decision: 'confirm' })).status, 403);
+    const result = await post(closeJob, id, station, {
+      decision: n === 1 ? 'reopen' : 'confirm',
+      reason: 'Still leaking',
+    });
+    assert.equal((await result.json()).status, n === 1 ? 'IN_PROGRESS' : 'CLOSED');
+  }
+});
+
+test('work order inbox retains personal history and resolves the correct portal', async (t) => {
+  const db = await setup(t);
+  await db.executeMultiple(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<105)
+    INSERT INTO notifications(org_id,channel,recipient_technician_id,subject,entity_type,entity_id)
+    SELECT 'o','IN_APP','t','Progress '||i,'work_order','job' FROM n;`);
+  assert.equal((await listInApp(db, 'o', 'tech', -1)).length, 105);
+  assert.equal((await listInApp(db, 'o', 'vendor', -1)).length, 0);
+  assert.equal(workOrderPath('a/b', 'contractor'), '/contractor/workorders/a%2Fb');
+  assert.equal(workOrderPath('job', 'technician'), '/technician/workorders/job');
+  assert.equal(workOrderPath('job', 'station'), '/workorders/job');
 });

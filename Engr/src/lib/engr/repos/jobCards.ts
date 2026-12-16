@@ -7,6 +7,7 @@ import type { Client } from '@libsql/client/web';
 
 export interface JobCardRecord {
   id: string;
+  closureRequestedAt: string | null;
   diagnosis: string | null;
   rootCause: string | null;
   repairDone: string | null;
@@ -34,7 +35,7 @@ export async function getJobCard(
   workOrderId: string,
 ): Promise<JobCardRecord | null> {
   const res = await db.execute({
-    sql: `SELECT id, diagnosis, root_cause, repair_done, status
+    sql: `SELECT id, diagnosis, root_cause, repair_done, status, closure_requested_at
             FROM job_cards
            WHERE org_id = ? AND work_order_id = ?
         ORDER BY created_at DESC LIMIT 1`,
@@ -44,6 +45,7 @@ export async function getJobCard(
   if (!row) return null;
   return {
     id: String(row.id),
+    closureRequestedAt: row.closure_requested_at == null ? null : String(row.closure_requested_at),
     diagnosis: row.diagnosis == null ? null : String(row.diagnosis),
     rootCause: row.root_cause == null ? null : String(row.root_cause),
     repairDone: row.repair_done == null ? null : String(row.repair_done),

@@ -31,7 +31,7 @@ const periodLabel = from
 let rows: OccurrenceListRow[] = [];
 if (allowed) {
   const db = await getDb(getEngrEnv(), Astro.locals);
-  rows = await listUpcomingOccurrences(db, engr.orgId, { from, to });
+  rows = await listUpcomingOccurrences(db, engr.orgId, { from, to, limit: -1 });
 }
 ---
 
@@ -66,7 +66,7 @@ if (allowed) {
       </p>
     ) : (
       <div class="engr-tablewrap">
-        <table class="engr-table" aria-label="Upcoming maintenance">
+        <table data-register class="engr-table" aria-label="Upcoming maintenance">
           <thead>
             <tr>
               <th scope="col">Due</th>

@@ -53,7 +53,7 @@ const pct = (v: number) => (max > 0 ? Math.round((v / max) * 100) : 0);
           {data.map((d) => (
             <tr>
               <th scope="row" class="engr-chart__label">
-                {d.href ? <a href={d.href}>{d.label}</a> : d.label}
+                {d.href ? <a href={d.href} aria-label={`${d.label}, ${d.display ?? d.value} ${valueHeading}`}>{d.label}</a> : d.label}
               </th>
               <td class="engr-chart__barcell">
                 <span class="engr-chart__track" aria-hidden="true">

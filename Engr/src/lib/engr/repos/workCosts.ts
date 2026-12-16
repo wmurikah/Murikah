@@ -42,7 +42,7 @@ export async function listCostsForContractor(
   contractorId: string,
 ): Promise<CostListRow[]> {
   const res = await db.execute({
-    sql: `${COST_LIST_SELECT} AND wc.contractor_id = ? ORDER BY wc.created_at DESC LIMIT 200`,
+    sql: `${COST_LIST_SELECT} AND wc.contractor_id = ? ORDER BY wc.created_at DESC`,
     args: [orgId, contractorId],
   });
   return res.rows.map((r) => mapCostRow(r as Record<string, unknown>));
@@ -54,10 +54,25 @@ export async function listCostsForOrganisation(
   orgId: string,
   offset: number,
   pageSize = 50,
+  filters: { status?: string; pending?: boolean; contractor?: string } = {},
 ): Promise<CostListRow[]> {
+  let where = '';
+  const args: (string | number)[] = [orgId];
+  if (filters.status) {
+    where += ' AND wc.status = ?';
+    args.push(filters.status);
+  }
+  if (filters.pending) {
+    where += ' AND wc.id IN (SELECT id FROM v_pending_cost_approvals WHERE org_id = ?)';
+    args.push(orgId);
+  }
+  if (filters.contractor) {
+    where += ' AND wc.contractor_id = ?';
+    args.push(filters.contractor);
+  }
   const res = await db.execute({
-    sql: `${COST_LIST_SELECT} ORDER BY wc.created_at DESC, wc.id DESC LIMIT ? OFFSET ?`,
-    args: [orgId, pageSize + 1, offset],
+    sql: `${COST_LIST_SELECT}${where} ORDER BY wc.created_at DESC, wc.id DESC LIMIT ? OFFSET ?`,
+    args: [...args, pageSize === -1 ? -1 : pageSize + 1, offset],
   });
   return res.rows.map((r) => mapCostRow(r as Record<string, unknown>));
 }
@@ -70,7 +85,7 @@ export async function listPendingCosts(
 ): Promise<CostListRow[]> {
   const status = level === 1 ? 'PENDING_L1' : 'PENDING_L2';
   const res = await db.execute({
-    sql: `${COST_LIST_SELECT} AND wc.status = ? ORDER BY wc.created_at LIMIT 200`,
+    sql: `${COST_LIST_SELECT} AND wc.status = ? ORDER BY wc.created_at`,
     args: [orgId, status],
   });
   return res.rows.map((r) => mapCostRow(r as Record<string, unknown>));

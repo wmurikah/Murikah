@@ -117,6 +117,7 @@ const rawGroups: NavGroup[] = [
     label: 'Overview',
     icon: 'overview',
     items: visibleNavItems([
+      { href: '/notifications', label: 'My inbox', icon: 'bell' },
       has('reports.view')
         ? { href: '/', label: 'Dashboard', icon: 'dashboard', match: ['/'] }
         : null,
@@ -130,7 +131,7 @@ const rawGroups: NavGroup[] = [
     icon: 'operations',
     items: visibleNavItems([
       has('requests.view')
-        ? { href: '/requests', label: 'Requests', icon: 'requests', badgeKey: 'requests' }
+        ? { href: dataScope === 'org' && (has('requests.accept') || has('requests.reject') || has('workorder.create') || has('rfq.create')) ? '/requests?scope=all&view=action' : '/requests', match: ['/requests'], label: 'Requests', icon: 'requests', badgeKey: 'requests' }
         : null,
       workOrdersHref
         ? {
@@ -384,7 +385,7 @@ const groupActive = (group: NavGroup) => group.items.some(activeItem);
             </div>
           </aside>
 
-          <main id="engr-main" class="engr-main">
+          <main id="engr-main" class="engr-main" data-register-user={engr && JSON.stringify([engr.orgId, engr.userId, engr.roles])}>
             <slot />
           </main>
         </div>
@@ -432,7 +433,7 @@ const groupActive = (group: NavGroup) => group.items.some(activeItem);
         'submit',
         (e) => {
           const form = e.target as HTMLFormElement;
-          if (!(form instanceof HTMLFormElement)) return;
+          if (!(form instanceof HTMLFormElement) || form.hasAttribute('data-inline-submit')) return;
           if (submitting.has(form)) {
             e.preventDefault();
             return;

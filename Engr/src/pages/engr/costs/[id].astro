@@ -72,7 +72,7 @@ const rows = cost
       <p class="engr-lead">Contractor cost and its approvals.</p>
     </div>
     <div class="engr-actionbar">
-      <a href={isContractor ? '/contractor/costs' : '/costs'} class="engr-btn engr-btn--secondary">
+      <a data-register-back href={isContractor ? '/contractor/costs' : '/costs'} class="engr-btn engr-btn--secondary">
         {isContractor ? 'My costs' : 'All costs'}
       </a>
       {

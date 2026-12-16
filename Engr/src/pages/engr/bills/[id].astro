@@ -77,7 +77,7 @@ const decideLevel =
       <p class="engr-lead">Contractor bill and its approvals.</p>
     </div>
     <div class="engr-actionbar">
-      <a href={isContractor ? '/contractor/bills' : '/bills'} class="engr-btn engr-btn--secondary">
+      <a data-register-back href={isContractor ? '/contractor/bills' : '/bills'} class="engr-btn engr-btn--secondary">
         {isContractor ? 'My bills' : 'All bills'}
       </a>
       {

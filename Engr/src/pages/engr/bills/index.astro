@@ -17,19 +17,14 @@ if (!engr) return Astro.redirect('/login');
 const allowed = can(Astro.locals, 'bill.view') && actorDataScope(engr.roles) === 'org';
 const canApprove = actorDataScope(engr.roles) === 'org' &&
   (can(Astro.locals, 'bill.approve.engineering') || can(Astro.locals, 'bill.approve.finance'));
-const requestedPage = Number(Astro.url.searchParams.get('page') ?? '1');
-const page =
-  Number.isSafeInteger(requestedPage) && requestedPage >= 1 && requestedPage <= 10000
-    ? requestedPage
-    : 1;
-const pageSize = 50;
+const status = Astro.url.searchParams.get('status') || undefined;
+const pending = Astro.url.searchParams.get('pending') === '1';
+const contractor = Astro.url.searchParams.get('contractor') || undefined;
 let rows: BillListRow[] = [];
 if (allowed) {
   const db = await getDb(getEngrEnv(), Astro.locals);
-  rows = await listBillsForOrganisation(db, engr.orgId, (page - 1) * pageSize, pageSize);
+  rows = await listBillsForOrganisation(db, engr.orgId, 0, -1, { status, pending, contractor });
 }
-const hasNext = rows.length > pageSize;
-const visibleRows = rows.slice(0, pageSize);
 ---
 
 <EngrLayout title="Contractor bills">
@@ -41,6 +36,10 @@ const visibleRows = rows.slice(0, pageSize);
     {canApprove && <ActionQueueLink href="/bills/approvals" label="Bill approvals" countKeys={['billApprovals']} />}
   </div>
 
+  {allowed && (status || pending || contractor) && <p class="engr-filterbar">
+    {pending ? 'Pending approvals' : status?.replaceAll('_', ' ')} {contractor && ' · selected contractor'}
+    <a href="/bills">Clear scope</a>
+  </p>}
   {
     !allowed ? (
       <p class={canApprove ? 'engr-empty' : 'engr-error'} role={canApprove ? undefined : 'alert'}>
@@ -48,11 +47,11 @@ const visibleRows = rows.slice(0, pageSize);
           ? 'You may review bill approvals above, but cannot view the full bill register.'
           : 'You do not have access to the contractor bill register.'}
       </p>
-    ) : visibleRows.length === 0 ? (
-      <p class="engr-empty">No bills found on this page.</p>
+    ) : rows.length === 0 ? (
+      <p class="engr-empty">No bills found in this view.</p>
     ) : (
       <div class="engr-tablewrap">
-        <table class="engr-table" aria-label="Organisation contractor bills">
+        <table data-register class="engr-table" aria-label="Organisation contractor bills">
           <thead>
             <tr>
               <th scope="col">Bill</th>
@@ -64,7 +63,7 @@ const visibleRows = rows.slice(0, pageSize);
             </tr>
           </thead>
           <tbody>
-            {visibleRows.map((r) => (
+            {rows.map((r) => (
               <tr>
                 <td>
                   <a href={`/bills/${r.id}`}>{r.billNo}</a>
@@ -84,13 +83,4 @@ const visibleRows = rows.slice(0, pageSize);
     )
   }
 
-  {
-    allowed && (page > 1 || hasNext) && (
-      <nav class="engr-actionbar" aria-label="Bill register pages">
-        {page > 1 && <a href={page === 2 ? '/bills' : `/bills?page=${page - 1}`}>Previous page</a>}
-        <span>Page {page}</span>
-        {hasNext && <a href={`/bills?page=${page + 1}`}>Next page</a>}
-      </nav>
-    )
-  }
 </EngrLayout>

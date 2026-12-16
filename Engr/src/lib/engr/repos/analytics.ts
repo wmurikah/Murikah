@@ -115,10 +115,10 @@ export async function getDashboardCharts(db: Client, orgId: string): Promise<Das
         args: [orgId],
       },
       {
-        sql: `SELECT strftime('%Y-%m', created_at) AS ym, COUNT(*) AS n FROM service_requests
+        sql: `SELECT substr(created_at, 1, 7) AS ym, COUNT(*) AS n FROM service_requests
                 WHERE org_id = ? AND deleted_at IS NULL AND created_at >= ?
              GROUP BY ym`,
-        args: [orgId, `${months[0].start}T00:00:00Z`],
+        args: [orgId, months[0].start],
       },
       {
         sql: `SELECT status, COUNT(*) AS n FROM work_costs WHERE org_id = ? GROUP BY status`,
@@ -132,9 +132,9 @@ export async function getDashboardCharts(db: Client, orgId: string): Promise<Das
         sql: `SELECT ${weekBucket('due_date')} AS wk, COUNT(*) AS n,
                      SUM(CASE WHEN notified_1m_at IS NOT NULL OR notified_2w_at IS NOT NULL THEN 1 ELSE 0 END) AS notified
                 FROM pm_occurrences
-               WHERE org_id = ? AND due_date >= ? AND due_date < ?
+               WHERE org_id = ? AND id IN (SELECT id FROM v_upcoming_pm WHERE org_id = ?) AND due_date >= ? AND due_date < ?
             GROUP BY wk`,
-        args: [orgId, weeks[0].start, weeks[weeks.length - 1].end],
+        args: [orgId, orgId, weeks[0].start, weeks[weeks.length - 1].end],
       },
       {
         sql: `SELECT wc.contractor_id AS id, c.name AS name, SUM(wc.total_minor) AS total FROM work_costs wc
@@ -149,10 +149,9 @@ export async function getDashboardCharts(db: Client, orgId: string): Promise<Das
         args: [orgId],
       },
       {
-        sql: `SELECT wo.station_id AS id, s.name AS name, COUNT(*) AS n FROM work_orders wo
-                JOIN stations s ON s.id = wo.station_id
-               WHERE wo.org_id = ? AND wo.deleted_at IS NULL
-                 AND wo.status NOT IN ('CLOSED', 'CANCELLED')
+        sql: `SELECT wo.station_id AS id, s.name AS name, COUNT(*) AS n FROM v_open_work_orders wo
+                JOIN stations s ON s.id = wo.station_id AND s.org_id = wo.org_id
+               WHERE wo.org_id = ?
             GROUP BY wo.station_id ORDER BY n DESC LIMIT 10`,
         args: [orgId],
       },
@@ -175,7 +174,7 @@ export async function getDashboardCharts(db: Client, orgId: string): Promise<Das
         label: m.label,
         value: byMonth.get(m.key) ?? 0,
         key: m.key,
-        href: `/requests?scope=all&from=${m.start}&to=${m.end}`,
+        href: `/requests?scope=all&view=all&from=${m.start}&to=${m.end}`,
       }));
     })(),
     costPipeline: ordered(costRows, [
@@ -185,6 +184,7 @@ export async function getDashboardCharts(db: Client, orgId: string): Promise<Das
       { status: 'APPROVED', label: 'Approved' },
     ]),
     billPipeline: ordered(billRows, [
+      { status: 'SUBMITTED', label: 'Submitted' },
       { status: 'PENDING_L1_ENG', label: 'Pending engineer' },
       { status: 'PENDING_L2_ENG_MGR', label: 'Pending manager' },
       { status: 'PENDING_L3_FC', label: 'Pending controller' },

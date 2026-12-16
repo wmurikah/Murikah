@@ -4,7 +4,7 @@
  */
 import type { Client } from '@libsql/client/web';
 import type { StationPin } from '../stationPin';
-import { contractorReady, requestDraft, pendingArrival, type DraftInfo } from './workOrderQueues.ts';
+import { portalActions, contractorReady, requestDraft, pendingArrival, type DraftInfo } from './workOrderQueues.ts';
 import { enqueue } from '../notify';
 import type { WoStatus } from '../workflow/workOrderState';
 
@@ -243,6 +243,8 @@ export async function assignWorkOrderDraft(
 // ---- reads ------------------------------------------------------------------
 
 export interface WorkOrderListRow {
+  scope: string | null;
+  priority: string | null;
   draft?: DraftInfo;
   arrivalPending: boolean;
   id: string;
@@ -256,9 +258,7 @@ export interface WorkOrderListRow {
 
 export interface WorkOrderDetail extends WorkOrderListRow, StationPin {
   address: string | null;
-  scope: string | null;
   breakdown: string | null;
-  priority: string | null;
   equipment: string | null;
   stationId: string;
   stationManagerId: string | null;
@@ -288,16 +288,21 @@ const listSelect = (internal = false) => `
          ${internal ? 'wo.created_by, ' + DRAFT_FIELDS + ',' : ''}
          s.name AS station_name,
          c.name AS contractor_name,
-         t.full_name AS technician_name
+         t.full_name AS technician_name, COALESCE(r.issue, ps.name) AS scope, r.priority
     FROM work_orders wo
     JOIN stations s ON s.id = wo.station_id AND s.org_id = wo.org_id
     LEFT JOIN contractors c ON c.id = wo.contractor_id AND c.org_id = wo.org_id
     LEFT JOIN technicians t ON t.id = wo.technician_id AND t.org_id = wo.org_id
+    LEFT JOIN service_requests r ON r.id = wo.request_id AND r.org_id = wo.org_id
+    LEFT JOIN pm_occurrences po ON po.id = wo.pm_occurrence_id AND po.org_id = wo.org_id
+    LEFT JOIN pm_schedules ps ON ps.id = po.pm_schedule_id AND ps.org_id = wo.org_id
    WHERE wo.org_id = ? AND wo.deleted_at IS NULL`;
 
 function mapListRow(row: Record<string, unknown>): WorkOrderListRow {
   return {
     id: String(row.id),
+    scope: row.scope == null ? null : String(row.scope),
+    priority: row.priority == null ? null : String(row.priority),
     woNo: String(row.wo_no),
     arrivalPending: Number(row.arrival_pending) === 1,
     draft: row.draft_request
@@ -321,6 +326,7 @@ export async function listForEngineer(
   status?: string,
   station?: string,
   reviewerId?: string,
+  openOnly = false,
 ): Promise<WorkOrderListRow[]> {
   const args: string[] = [orgId];
   let sql = listSelect(true);
@@ -336,7 +342,11 @@ export async function listForEngineer(
     sql += ` AND ${requestDraft} AND wo.created_by <> ? AND ${contractorReady}`;
     args.push(reviewerId);
   }
-  sql += ' ORDER BY wo.created_at DESC' + (reviewerId ? '' : ' LIMIT 200');
+  if (openOnly) {
+    args.push(orgId);
+    sql += ' AND wo.id IN (SELECT id FROM v_open_work_orders WHERE org_id = ?)';
+  }
+  sql += ' ORDER BY wo.created_at DESC, wo.id';
   const res = await db.execute({ sql, args });
   return res.rows.map((r) => mapListRow(r as Record<string, unknown>));
 }
@@ -345,11 +355,13 @@ export async function listForContractor(
   db: Client,
   orgId: string,
   userId: string,
+  actionPerms?: readonly string[],
 ): Promise<WorkOrderListRow[]> {
   const res = await db.execute({
     sql: `${listSelect()}
             AND wo.contractor_id IN (SELECT id FROM contractors WHERE org_id = ? AND portal_user_id = ?)
-       ORDER BY (wo.status = 'CONTRACTOR_NOTIFIED') DESC, wo.created_at DESC LIMIT 200`,
+            ${actionPerms ? `AND (${portalActions('contractor', actionPerms).sql})` : ''}
+       ORDER BY (wo.status = 'CONTRACTOR_NOTIFIED') DESC, wo.created_at DESC, wo.id`,
     args: [orgId, orgId, userId],
   });
   return res.rows.map((r) => mapListRow(r as Record<string, unknown>));
@@ -359,11 +371,13 @@ export async function listForTechnician(
   db: Client,
   orgId: string,
   userId: string,
+  actionPerms?: readonly string[],
 ): Promise<WorkOrderListRow[]> {
   const res = await db.execute({
     sql: `${listSelect()}
             AND wo.technician_id IN (SELECT id FROM technicians WHERE org_id = ? AND portal_user_id = ?)
-       ORDER BY wo.created_at DESC LIMIT 200`,
+            ${actionPerms ? `AND (${portalActions('technician', actionPerms).sql})` : ''}
+       ORDER BY wo.created_at DESC, wo.id`,
     args: [orgId, orgId, userId],
   });
   return res.rows.map((r) => mapListRow(r as Record<string, unknown>));
@@ -384,7 +398,7 @@ export async function listForStationManager(
     sql: `${listSelect()}
             AND s.station_manager_id = ?
             ${pending}
-       ORDER BY wo.created_at DESC ${pendingOnly ? '' : 'LIMIT 200'}`,
+       ORDER BY wo.created_at DESC, wo.id`,
     args: [orgId, userId],
   });
   return res.rows.map((r) => mapListRow(r as Record<string, unknown>));
@@ -431,9 +445,7 @@ export async function getWorkOrderDetail(
     latitude: row.latitude == null ? null : Number(row.latitude),
     longitude: row.longitude == null ? null : Number(row.longitude),
     address: row.address == null ? null : String(row.address),
-    scope: row.scope == null ? null : String(row.scope),
     breakdown: row.nature_of_breakdown == null ? null : String(row.nature_of_breakdown),
-    priority: row.priority == null ? null : String(row.priority),
     equipment: [row.asset_tag, row.asset_name].filter(Boolean).join(' · ') ||
       (row.category_name == null ? null : String(row.category_name)),
     stationManagerId: row.station_manager_id == null ? null : String(row.station_manager_id),

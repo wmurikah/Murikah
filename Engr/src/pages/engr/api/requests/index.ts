@@ -26,6 +26,7 @@ import { exceedsUploadLimit, parseUpload } from '@engr/repos/attachments';
 import { safeAttachmentUrl } from '@engr/auth/attachmentUrls';
 
 interface Intake {
+  followUpTo?: string;
   stationId: string;
   categoryId: string | null;
   assetId: string | null;
@@ -93,6 +94,7 @@ async function readIntake(request: Request): Promise<Intake> {
   const form = await request.formData();
   const kind = String(form.get('attachment_kind') ?? 'PHOTO').toUpperCase();
   return {
+    followUpTo: String(form.get('follow_up_to') ?? '').trim() || undefined,
     stationId: String(form.get('station_id') ?? '').trim(),
     categoryId: String(form.get('category_id') ?? '').trim() || null,
     assetId: String(form.get('asset_id') ?? '').trim() || null,
@@ -148,7 +150,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
     const station = await db.execute({
       sql: `SELECT id FROM stations
              WHERE id = ? AND org_id = ? AND deleted_at IS NULL
-               AND (? IS NULL OR station_manager_id = ?)
+               AND (? IS NULL OR station_manager_id = ?) AND status = 'ACTIVE'
              LIMIT 1`,
       args: [input.stationId, engr.orgId, stationManagerId, stationManagerId],
     });
@@ -158,24 +160,39 @@ export const POST: APIRoute = async ({ request, locals }) => {
         : redirect(request, '/requests/new?error=station');
     }
 
-    // If a category was chosen it must belong to this org too, otherwise drop it.
-    let categorySafe: string | null = null;
-    if (input.categoryId) {
-      const category = await db.execute({
-        sql: `SELECT id FROM asset_categories WHERE id = ? AND org_id = ? LIMIT 1`,
-        args: [input.categoryId, engr.orgId],
+    const invalid = (error: string) => json
+      ? jsonResponse({ error }, 422)
+      : redirect(request, `/requests/new?error=${error}`);
+    if (input.followUpTo) {
+      requirePermission(locals, 'requests.view');
+      const source = await db.execute({
+        sql: `SELECT id FROM service_requests WHERE org_id = ? AND id = ? AND station_id = ?
+              AND deleted_at IS NULL AND status = 'REJECTED'`,
+        args: [engr.orgId, input.followUpTo, input.stationId],
       });
-      categorySafe = category.rows.length > 0 ? input.categoryId : null;
+      if (!source.rows.length) return invalid('followup');
     }
 
-    // If an asset was chosen it must belong to this org and station, else drop it.
-    let assetSafe: string | null = null;
+    // Routing must agree with the asset register, even for a hand-crafted POST.
+    let categorySafe = input.categoryId;
     if (input.assetId) {
       const asset = await db.execute({
-        sql: `SELECT id FROM assets WHERE id = ? AND org_id = ? AND station_id = ? AND deleted_at IS NULL LIMIT 1`,
+        sql: `SELECT category_id FROM assets WHERE id = ? AND org_id = ? AND station_id = ? AND deleted_at IS NULL`,
         args: [input.assetId, engr.orgId, input.stationId],
       });
-      assetSafe = asset.rows.length > 0 ? input.assetId : null;
+      if (!asset.rows.length) return invalid('asset');
+      const recorded = asset.rows[0].category_id;
+      if (recorded != null) {
+        if (categorySafe && recorded !== categorySafe) return invalid('category');
+        categorySafe = String(recorded);
+      }
+    }
+    if (categorySafe) {
+      const category = await db.execute({
+        sql: `SELECT id FROM asset_categories WHERE id = ? AND org_id = ?`,
+        args: [categorySafe, engr.orgId],
+      });
+      if (!category.rows.length) return invalid('category');
     }
 
     // Route to the engineer in charge of this station or category, if any.
@@ -186,7 +203,8 @@ export const POST: APIRoute = async ({ request, locals }) => {
       raisedBy: engr.userId,
       stationId: input.stationId,
       categoryId: categorySafe,
-      assetId: assetSafe,
+      assetId: input.assetId,
+      followUpTo: input.followUpTo,
       issue: input.issue.slice(0, 200),
       natureOfBreakdown: input.natureOfBreakdown ? input.natureOfBreakdown.slice(0, 1000) : null,
       priority: input.priority,
@@ -214,29 +232,34 @@ export const POST: APIRoute = async ({ request, locals }) => {
     // Notify the routed engineer, or the managers when the scope has no engineer.
     const subject = `New request ${created.requestNo}`;
     const notifyBody = `${input.priority} priority: ${input.issue.slice(0, 140)}`;
-    if (engineerId) {
-      await enqueue(db, engr.orgId, {
-        recipientType: 'user',
-        recipientId: engineerId,
-        templateKey: 'request.raised',
-        subject,
-        body: notifyBody,
-        entityType: 'service_request',
-        entityId: created.id,
-      });
-    } else {
-      const managers = await usersWithPermission(db, engr.orgId, 'requests.accept');
-      for (const managerId of managers) {
+    // The request has committed. A notification failure must not invite duplicate intake.
+    try {
+      if (engineerId) {
         await enqueue(db, engr.orgId, {
           recipientType: 'user',
-          recipientId: managerId,
-          templateKey: 'request.raised.unrouted',
+          recipientId: engineerId,
+          templateKey: 'request.raised',
           subject,
-          body: `${notifyBody} (no engineer assigned to this scope)`,
+          body: notifyBody,
           entityType: 'service_request',
           entityId: created.id,
         });
+      } else {
+        const managers = await usersWithPermission(db, engr.orgId, 'requests.accept');
+        for (const managerId of managers) {
+          await enqueue(db, engr.orgId, {
+            recipientType: 'user',
+            recipientId: managerId,
+            templateKey: 'request.raised.unrouted',
+            subject,
+            body: `${notifyBody} (no engineer assigned to this scope)`,
+            entityType: 'service_request',
+            entityId: created.id,
+          });
+        }
       }
+    } catch (error) {
+      console.error('Request saved but notification failed', created.id, error);
     }
 
     return json

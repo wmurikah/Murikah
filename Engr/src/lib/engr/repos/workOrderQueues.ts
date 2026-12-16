@@ -54,3 +54,23 @@ export function assignmentReview(actor: Actor, draft?: DraftInfo) {
     href: reviewer ? `/requests/${encodeURIComponent(draft.requestId)}#review-assignment` : null,
   };
 }
+
+/** The same role-specific action set drives the sidebar and the portal queue. */
+export function portalActions(scope: 'contractor' | 'technician', perms: readonly string[]) {
+  const conditions: string[] = [];
+  if (scope === 'contractor') {
+    if (perms.includes('workorder.accept')) conditions.push("wo.status = 'CONTRACTOR_NOTIFIED'");
+    if (perms.includes('workorder.assign_technician'))
+      conditions.push("wo.status = 'CONTRACTOR_ACCEPTED'");
+  } else {
+    if (perms.includes('workorder.execute'))
+      conditions.push("wo.status IN ('TECH_ASSIGNED', 'TECH_ONSITE')");
+    if (perms.includes('jobcard.submit'))
+      conditions.push("wo.status IN ('TECH_ONSITE', 'IN_PROGRESS')");
+    if (perms.includes('jsa.submit'))
+      conditions.push(`wo.status = 'TECH_ACCEPTED' AND NOT EXISTS (
+      SELECT 1 FROM job_safety_analyses j WHERE j.org_id = wo.org_id AND j.work_order_id = wo.id
+      AND j.arrival_requested_at IS NOT NULL)`);
+  }
+  return { sql: conditions.join(' OR ') || '0' };
+}

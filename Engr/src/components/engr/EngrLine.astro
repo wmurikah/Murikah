@@ -1,16 +1,4 @@
 ---
-/**
- * A readable area-and-line chart for a value over time, rendered server-side as
- * inline SVG. It carries a zeroed, labelled y-axis with a few gridlines, an
- * x-axis of period labels, a soft navy gradient fill, a crisp navy line, visible
- * points with a native hover tooltip (period and value), and a navy chip on the
- * latest point so a glance yields a number. When a datum carries an href each
- * period becomes a drill link: the plotted column for the mouse, and the "Show
- * data" table row for the keyboard and assistive tech. When every value is equal
- * it draws a clean baseline with a "no variation yet" note rather than a flat
- * mystery; an empty series shows a quiet empty line. The SVG is a labelled
- * role=img and the data table is its accessible equivalent.
- */
 import type { ChartDatum } from '@engr/repos/analytics';
 
 interface Props {
@@ -85,7 +73,6 @@ const chipCx = last ? Math.max(L + chipW / 2, Math.min(last.x, W - R - chipW / 2
 const chipCy = last ? (last.y - 14 - chipH / 2 < T ? last.y + 16 : last.y - 14) : 0;
 
 const gradId = `engr-linegrad-${title.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
-const ariaSummary = `${title}. ${data.map((d) => `${d.label}: ${d.value}`).join('; ')}. Latest ${latest?.value ?? 0}.`;
 ---
 
 <figure class="engr-chart engr-chart--line">
@@ -99,7 +86,12 @@ const ariaSummary = `${title}. ${data.map((d) => `${d.label}: ${d.value}`).join(
     ) : (
       <div>
         <div class="engr-line">
-          <svg viewBox={`0 0 ${W} ${H}`} class="engr-line__svg" role="img" aria-label={ariaSummary}>
+          <svg
+            viewBox={`0 0 ${W} ${H}`}
+            class="engr-line__svg"
+            aria-hidden="true"
+            focusable="false"
+          >
             <defs>
               <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stop-color="var(--engr-navy-2)" stop-opacity="0.28" />
@@ -136,31 +128,9 @@ const ariaSummary = `${title}. ${data.map((d) => `${d.label}: ${d.value}`).join(
               stroke-linejoin="round"
             />
 
-            {/* points, each a per-period drill target for the mouse (the data
-                table carries the keyboard and assistive-tech equivalent) */}
-            {pts.map((p) => {
-              const hit = (
-                <>
-                  <rect
-                    x={p.x - Math.max(6, plotW / (2 * Math.max(1, n - 1)))}
-                    y={T}
-                    width={Math.max(12, plotW / Math.max(1, n - 1))}
-                    height={plotH}
-                    fill="transparent"
-                  >
-                    <title>{`${p.d.label}: ${p.d.display ?? p.d.value}`}</title>
-                  </rect>
-                  <circle cx={p.x} cy={p.y} r="2.6" fill="var(--engr-navy)" />
-                </>
-              );
-              return p.d.href ? (
-                <a href={p.d.href} tabindex="-1" aria-hidden="true">
-                  {hit}
-                </a>
-              ) : (
-                <g>{hit}</g>
-              );
-            })}
+            {pts.map((p) => (
+              <circle cx={p.x} cy={p.y} r="2.6" fill="var(--engr-navy)" />
+            ))}
 
             {/* latest value chip */}
             {last && (
@@ -200,7 +170,7 @@ const ariaSummary = `${title}. ${data.map((d) => `${d.label}: ${d.value}`).join(
           <p class="engr-chart__note">No variation yet: every period is {latest?.value ?? 0}.</p>
         )}
 
-        <details class="engr-chart__data">
+        <details open class="engr-chart__data">
           <summary>Show data</summary>
           <table class="engr-chart__table">
             <thead>
@@ -213,7 +183,16 @@ const ariaSummary = `${title}. ${data.map((d) => `${d.label}: ${d.value}`).join(
               {data.map((d) => (
                 <tr>
                   <th scope="row" class="engr-chart__label">
-                    {d.href ? <a href={d.href}>{d.label}</a> : d.label}
+                    {d.href ? (
+                      <a
+                        href={d.href}
+                        aria-label={`${d.label}, ${d.display ?? d.value} ${valueHeading}`}
+                      >
+                        {d.label}
+                      </a>
+                    ) : (
+                      d.label
+                    )}
                   </th>
                   <td>{d.display ?? d.value}</td>
                 </tr>

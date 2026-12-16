@@ -445,7 +445,8 @@ export async function listUpcomingOccurrences(
   const args: (string | number)[] = [orgId];
   // An optional week window, drilled from the "Upcoming maintenance" chart: from
   // inclusive, to exclusive, both YYYY-MM-DD against the due date.
-  let where = 'o.org_id = ?';
+  let where = 'o.org_id = ? AND o.id IN (SELECT id FROM v_upcoming_pm WHERE org_id = ?)';
+  args.push(orgId);
   if (opts.from) {
     where += ' AND o.due_date >= ?';
     args.push(opts.from);
@@ -454,7 +455,7 @@ export async function listUpcomingOccurrences(
     where += ' AND o.due_date < ?';
     args.push(opts.to);
   }
-  args.push(Math.max(1, Math.min(opts.limit ?? 200, 500)));
+  args.push(opts.limit === -1 ? -1 : Math.max(1, Math.min(opts.limit ?? 200, 500)));
   const res = await db.execute({
     sql: `SELECT o.id, o.due_date, o.status, o.notified_1m_at, o.notified_2w_at, s.name AS schedule_name
             FROM pm_occurrences o

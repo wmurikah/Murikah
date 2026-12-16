@@ -1,12 +1,6 @@
 ---
 export const prerender = false;
 
-/**
- * Engineer queue. Lists the org's service requests, defaulting to those assigned
- * to the current engineer, with a filter to show all open requests. Sorted by
- * priority then age. Each row links to the request detail (a stub for now).
- * Gate: requests.view.
- */
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
@@ -19,7 +13,18 @@ const engr = Astro.locals.engr;
 if (!engr) return Astro.redirect('/login');
 
 const allowed = can(Astro.locals, 'requests.view');
-const scope = Astro.url.searchParams.get('scope') === 'all' ? 'all' : 'mine';
+const stationUser = actorDataScope(engr.roles) === 'station';
+const scope = !stationUser && Astro.url.searchParams.get('scope') === 'mine' ? 'mine' : 'all';
+const views = {
+  all: 'All requests',
+  action: 'Needs action',
+  progress: 'In progress',
+  history: 'History',
+} as const;
+const view =
+  (Object.keys(views) as (keyof typeof views)[]).find(
+    (key) => key === Astro.url.searchParams.get('view'),
+  ) ?? 'all';
 const createdNo = Astro.url.searchParams.get('created');
 const priority = Astro.url.searchParams.get('priority')?.toUpperCase() || undefined;
 const priorityLabel = priority ? priority.charAt(0) + priority.slice(1).toLowerCase() : null;
@@ -38,8 +43,10 @@ const periodLabel = from ? `${MONTHS[Number(from.slice(5, 7)) - 1]} ${from.slice
 let rows: QueueRow[] = [];
 if (allowed) {
   const db = await getDb(getEngrEnv(), Astro.locals);
-  const stationManagerId = actorDataScope(engr.roles) === 'station' ? engr.userId : undefined;
-  rows = await listQueue(db, engr.orgId, engr.userId, scope, 100, {
+  const stationManagerId = stationUser ? engr.userId : undefined;
+  rows = await listQueue(db, engr.orgId, engr.userId, scope, -1, {
+    view,
+    perms: engr.perms,
     priority,
     from,
     to,
@@ -54,10 +61,19 @@ const now = new Date();
 <EngrLayout title="Requests">
   <div class="engr-page-head">
     <div>
-      <h1>Engineer queue</h1>
-      <p class="engr-lead">Service requests awaiting triage and assignment.</p>
+      <h1>{stationUser ? 'My locations' : 'Requests'}</h1>
+      <p class="engr-lead">
+        {stationUser ? 'Requests for locations you manage. ' : ''}History includes rejected, closed
+        and cancelled requests.
+      </p>
     </div>
-    <a href="/requests/new" class="engr-btn engr-btn--primary">Raise a request</a>
+    {
+      can(Astro.locals, 'requests.create') && (
+        <a href="/requests/new" class="engr-btn engr-btn--primary">
+          Raise a request
+        </a>
+      )
+    }
   </div>
 
   {
@@ -69,23 +85,35 @@ const now = new Date();
   }
 
   {
-    allowed && actorDataScope(engr.roles) !== 'station' && (
-      <div class="engr-toggle" role="group" aria-label="Filter requests">
-        <a href="/requests?scope=mine" aria-current={scope === 'mine' ? 'page' : undefined}>
-          Assigned to me
-        </a>
-        <a href="/requests?scope=all" aria-current={scope === 'all' ? 'page' : undefined}>
-          All open
-        </a>
-      </div>
+    allowed && (
+      <nav class="engr-actionbar" aria-label="Request queues">
+        {!stationUser && (
+          <a
+            class="engr-btn engr-btn--secondary"
+            href={`/requests?scope=${scope === 'mine' ? 'all' : 'mine'}&view=${view}`}
+          >
+            {scope === 'mine' ? 'Show everyone' : 'Assigned to me'}
+          </a>
+        )}
+        {Object.entries(views).map(([key, label]) => (
+          <a
+            class={`engr-btn engr-btn--${key === view ? 'primary' : 'secondary'}`}
+            href={`/requests?scope=${scope}&view=${key}`}
+            aria-current={key === view ? 'page' : undefined}
+          >
+            {label}
+          </a>
+        ))}
+      </nav>
     )
   }
+  {scope === 'mine' && <p>Only requests assigned to you.</p>}
 
   {
     priorityLabel && (
       <p class="engr-filterbar">
         <span>Filtered to {priorityLabel} priority</span>
-        <a href={`/requests?scope=${scope}`}>Clear filter</a>
+        <a href={`/requests?scope=${scope}&view=${view}`}>Clear filter</a>
       </p>
     )
   }
@@ -94,7 +122,7 @@ const now = new Date();
     periodLabel && (
       <p class="engr-filterbar">
         <span>Requests raised in {periodLabel}</span>
-        <a href={`/requests?scope=${scope}`}>Clear period</a>
+        <a href={`/requests?scope=${scope}&view=${view}`}>Clear period</a>
       </p>
     )
   }
@@ -106,17 +134,16 @@ const now = new Date();
       </p>
     ) : rows.length === 0 ? (
       <p class="engr-empty">
-        {periodLabel
-          ? `No requests were raised in ${periodLabel}.`
-          : priorityLabel
-            ? 'No open requests match this filter.'
-            : scope === 'mine'
-              ? 'No requests are assigned to you.'
-              : 'No open requests.'}
+        {view === 'action' ? 'No requests need your action.' : 'No requests match this view.'}
       </p>
     ) : (
       <div class="engr-tablewrap">
-        <table class="engr-table" aria-label="Open service requests, sorted by priority then age">
+        <table
+          class="engr-table"
+          data-register
+          data-compact
+          aria-label="Service requests, sorted by priority then age"
+        >
           <thead>
             <tr>
               <th scope="col">Request</th>
@@ -130,8 +157,10 @@ const now = new Date();
           <tbody>
             {rows.map((r) => (
               <tr>
-                <td>
-                  <a href={`/requests/${r.id}`}>{r.requestNo}</a>
+                <td data-filter-value={r.requestNo}>
+                  <a class="engr-record-link" href={`/requests/${r.id}`}>
+                    {r.requestNo} · {r.status === 'REJECTED' ? 'Review reason' : 'View'}
+                  </a>
                 </td>
                 <td>{r.stationName}</td>
                 <td class="engr-wrap">{r.issue}</td>

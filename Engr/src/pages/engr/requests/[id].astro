@@ -100,7 +100,7 @@ const errorMessage = errorCode
       <h1>{detail ? detail.requestNo : 'Request'}</h1>
       <p class="engr-lead">Service request detail.</p>
     </div>
-    <a href="/requests" class="engr-btn engr-btn--secondary">Back to queue</a>
+    <a data-register-back href="/requests" class="engr-btn engr-btn--secondary">Back to queue</a>
   </div>
 
   {
@@ -147,6 +147,12 @@ const errorMessage = errorCode
           <dd>{relativeAge(detail.createdAt)}</dd>
         </dl>
 
+        {detail.followUpTo && <p><a href={`/requests/${encodeURIComponent(detail.followUpTo)}`}>View original rejected request</a></p>}
+        {status === 'REJECTED' && <section class="engr-panel">
+          <h2>Reason for rejection</h2>
+          <p>{detail.rejectionReason || 'No reason was recorded.'}</p>
+          {can(Astro.locals, 'requests.create') && <a class="engr-btn engr-btn--secondary" href={`/requests/new?followUp=${encodeURIComponent(detail.id)}`}>Correct and raise a follow-up</a>}
+        </section>}
         {attachments.length > 0 && (
           <div class="engr-panel">
             <h2>Attachments</h2>

@@ -6,8 +6,8 @@
  */
 import type { Client } from '@libsql/client/web';
 import { stationMapUrl, type StationPin } from '../stationPin.ts';
-import { nextOrganisationCode } from './organisationCodes';
-import { listRegionAffiliates } from './adminRegions';
+import { nextOrganisationCode } from './organisationCodes.ts';
+import { listRegionAffiliates } from './adminRegions.ts';
 
 const newId = (): string => crypto.randomUUID().replace(/-/g, '');
 

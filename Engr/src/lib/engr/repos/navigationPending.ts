@@ -9,7 +9,7 @@
  */
 import type { Client } from '@libsql/client/web';
 import { actorDataScope } from '../auth/dataScope.ts';
-import { pendingArrival, requestDraft, mayReviewAssignment, contractorReady } from './workOrderQueues.ts';
+import { portalActions, pendingArrival, requestDraft, mayReviewAssignment, contractorReady } from './workOrderQueues.ts';
 
 export type PendingNavKey =
   | 'requests'
@@ -42,6 +42,21 @@ export interface CountStatement {
   args: Array<string | number>;
 }
 
+export function requestActions(userId: string, perms: readonly string[]) {
+  const has = (permission: string) => perms.includes(permission);
+  const conditions: string[] = [];
+  const args: Array<string | number> = [];
+  if (has('requests.accept') || has('requests.reject')) {
+    conditions.push("(sr.status = 'OPEN' AND sr.raised_by <> ?)");
+    args.push(userId);
+  }
+  if (has('workorder.create') || has('rfq.create')) {
+    conditions.push("(sr.status = 'ACCEPTED' AND (sr.assigned_engineer_id = ? OR sr.assigned_engineer_id IS NULL) AND NOT EXISTS (SELECT 1 FROM work_orders wo WHERE wo.org_id = sr.org_id AND wo.request_id = sr.id AND wo.deleted_at IS NULL) AND NOT EXISTS (SELECT 1 FROM rfqs rq WHERE rq.org_id = sr.org_id AND rq.request_id = sr.id AND rq.status <> 'CANCELLED'))");
+    args.push(userId);
+  }
+  return { sql: conditions.join(' OR ') || '0', args };
+}
+
 /** Build the authorised queries before contacting Turso; no client-supplied filters. */
 export function pendingNavigationPlan(actor: PendingNavActor, today: string): CountStatement[] {
   const { orgId, userId } = actor;
@@ -52,26 +67,23 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
     statements.push({ key, sql, args });
 
   if (scope === 'org' && has('requests.view')) {
-    const conditions: string[] = [];
-    const args: Array<string | number> = [orgId];
-    if (has('requests.accept') || has('requests.reject')) {
-      conditions.push("(sr.status = 'OPEN' AND sr.raised_by <> ?)");
-      args.push(userId);
-    }
-    if (has('workorder.create') || has('rfq.create')) {
-      conditions.push("(sr.status = 'ACCEPTED' AND (sr.assigned_engineer_id = ? OR sr.assigned_engineer_id IS NULL) AND NOT EXISTS (SELECT 1 FROM work_orders wo WHERE wo.org_id = sr.org_id AND wo.request_id = sr.id AND wo.deleted_at IS NULL) AND NOT EXISTS (SELECT 1 FROM rfqs rq WHERE rq.org_id = sr.org_id AND rq.request_id = sr.id AND rq.status <> 'CANCELLED'))");
-      args.push(userId);
-    }
-    if (conditions.length)
-      add('requests', "SELECT COUNT(*) AS n FROM service_requests sr WHERE sr.org_id = ? AND sr.deleted_at IS NULL AND (" + conditions.join(' OR ') + ')', args);
+    const { sql, args } = requestActions(userId, actor.perms);
+    if (sql !== '0') add('requests', `SELECT COUNT(*) AS n FROM service_requests sr WHERE sr.org_id = ? AND sr.deleted_at IS NULL AND (${sql})`, [orgId, ...args]);
   }
 
   if (has('workorder.view')) {
-    if (scope === 'contractor' && (has('workorder.accept') || has('workorder.assign_technician')))
-      add('workorders', "SELECT COUNT(*) AS n FROM work_orders wo JOIN contractors c ON c.id = wo.contractor_id AND c.org_id = wo.org_id WHERE wo.org_id = ? AND wo.deleted_at IS NULL AND c.portal_user_id = ? AND ((wo.status = 'CONTRACTOR_NOTIFIED' AND ? = 1) OR (wo.status = 'CONTRACTOR_ACCEPTED' AND ? = 1))", [orgId, userId, Number(has('workorder.accept')), Number(has('workorder.assign_technician'))]);
-    else if (scope === 'technician' && has('workorder.execute'))
-      add('workorders', "SELECT COUNT(*) AS n FROM work_orders wo JOIN technicians t ON t.id = wo.technician_id AND t.org_id = wo.org_id WHERE wo.org_id = ? AND wo.deleted_at IS NULL AND t.portal_user_id = ? AND (wo.status IN ('TECH_ASSIGNED', 'TECH_ONSITE', 'IN_PROGRESS') OR (wo.status = 'TECH_ACCEPTED' AND ? = 1 AND NOT EXISTS (SELECT 1 FROM job_safety_analyses j WHERE j.org_id = wo.org_id AND j.work_order_id = wo.id AND j.arrival_requested_at IS NOT NULL)))", [orgId, userId, Number(has('jsa.submit'))]);
-    else if (mayReviewAssignment(actor))
+    if (scope === 'contractor' || scope === 'technician') {
+      const queue = portalActions(scope, actor.perms);
+      if (queue.sql !== '0') {
+        const owner = scope === 'contractor'
+          ? 'JOIN contractors c ON c.id = wo.contractor_id AND c.org_id = wo.org_id'
+          : 'JOIN technicians t ON t.id = wo.technician_id AND t.org_id = wo.org_id';
+        const alias = scope === 'contractor' ? 'c' : 't';
+        add('workorders', `SELECT COUNT(*) AS n FROM work_orders wo ${owner}
+          WHERE wo.org_id = ? AND wo.deleted_at IS NULL AND ${alias}.portal_user_id = ? AND (${queue.sql})`,
+          [orgId, userId]);
+      }
+    } else if (mayReviewAssignment(actor))
       add('workorders', `SELECT COUNT(*) AS n FROM work_orders wo WHERE wo.org_id = ? AND wo.deleted_at IS NULL
         AND ${requestDraft} AND wo.created_by <> ? AND ${contractorReady}`, [orgId, userId]);
   }

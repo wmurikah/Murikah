@@ -5,8 +5,8 @@
  * Portal actors are additionally bound to the relevant station.
  */
 import type { Client } from '@libsql/client/web';
-import { actorDataScope } from '../auth/dataScope';
-import { recordMovement } from './adminAssets';
+import { actorDataScope } from '../auth/dataScope.ts';
+import { recordMovement } from './adminAssets.ts';
 import type { SqlExecutor } from '../notify';
 
 export type TransferStatus =
@@ -135,7 +135,7 @@ function visibleArgs(actor: TransferActor): string[] {
 export async function listTransfers(db: Client, actor: TransferActor): Promise<TransferRow[]> {
   if (!canSee(actor)) return [];
   const result = await db.execute({
-    sql: LIST_SELECT + visibleClause(actor) + ' ORDER BY tr.requested_at DESC, tr.id DESC LIMIT 200',
+    sql: LIST_SELECT + visibleClause(actor) + ' ORDER BY tr.requested_at DESC, tr.id DESC',
     args: [actor.orgId, ...visibleArgs(actor)],
   });
   return result.rows.map((r) => mapTransfer(r as Record<string, unknown>));

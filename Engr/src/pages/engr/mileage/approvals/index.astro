@@ -59,7 +59,7 @@ if (allowed) {
     ) : rows.length === 0 ? (
       <p class="engr-empty">No mileage claims awaiting approval.</p>
     ) : (
-      <div data-engr-list style="display:grid;gap:1.25rem;max-width:44rem">
+      <div data-register data-engr-list style="display:grid;gap:1.25rem;max-width:44rem">
         {rows.map((r) => (
           <div data-fields={JSON.stringify({ LPO: r.lpoNo, Contractor: r.contractorName, Location: r.referencedStationName ?? 'Not set' })} class="engr-card">
             <p class="engr-card__label">{r.lpoNo}</p>

@@ -7,12 +7,13 @@ export const prerender = false;
  * repeat-call flag, priority, and an optional local file. Gate: requests.create.
  * Stations, categories and assets are all scoped to the organisation.
  */
-import { REQUEST_TYPES } from '@engr/repos/attachments';
+import { REQUEST_TYPES, MAX_BYTES } from '@engr/repos/attachments';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import EmptyState from '@/components/engr/EmptyState.astro';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
 import {
+  getRequestById,
   listStations,
   listAssetCategories,
   listAssetOptions,
@@ -41,12 +42,18 @@ const errorMessage =
           ? 'The request could not be created. Please try again.'
           : null;
 
+const sourceId = Astro.url.searchParams.get('followUp');
+let source = null;
 let stations: StationOption[] = [];
 let categories: CategoryOption[] = [];
 let assets: AssetOption[] = [];
 if (allowed) {
   const db = await getDb(getEngrEnv(), Astro.locals);
   const stationManagerId = actorDataScope(engr.roles) === 'station' ? engr.userId : undefined;
+  if (sourceId && can(Astro.locals, 'requests.view')) {
+    const original = await getRequestById(db, engr.orgId, sourceId, stationManagerId);
+    if (original?.status === 'REJECTED') source = original;
+  }
   [stations, categories, assets] = await Promise.all([
     listStations(db, engr.orgId, stationManagerId),
     listAssetCategories(db, engr.orgId),
@@ -83,17 +90,64 @@ if (allowed) {
             {errorMessage}
           </p>
         )}
-        <form data-astro-reload method="post" action="/api/requests" class="engr-form" enctype="multipart/form-data">
+        <form
+          id="intake"
+          data-inline-submit
+          data-astro-reload
+          method="post"
+          action="/api/requests"
+          class="engr-form"
+          enctype="multipart/form-data"
+        >
+          {source && (
+            <>
+              <input type="hidden" name="follow_up_to" value={source.id} />
+              <p class="engr-notice">
+                Follow-up to {source.requestNo}. {source.rejectionReason} Check the details and
+                select the asset again if known.
+              </p>
+            </>
+          )}
+          <div id="intake-error" class="engr-error" tabindex="-1" role="alert" hidden>
+            <a />
+            <div class="engr-actionbar" hidden>
+              <button class="engr-btn engr-btn--secondary" type="button" id="replace-file">
+                Replace file
+              </button>
+              <button class="engr-btn engr-btn--secondary" type="button" id="skip-file">
+                Submit without file
+              </button>
+            </div>
+          </div>
           <div class="engr-field">
             <label for="station">Location</label>
             <select id="station" class="engr-select" name="station_id" required>
               <option value="">Choose a location</option>
               {stations.map((s) => (
-                <option value={s.id}>
+                <option
+                  value={s.id}
+                  selected={source?.stationId === s.id}
+                  disabled={!!source && source.stationId !== s.id}
+                >
                   {s.name} ({s.code})
                 </option>
               ))}
             </select>
+          </div>
+
+          <div class="engr-field">
+            <label for="asset">
+              Asset or equipment <span class="engr-field__hint">(optional)</span>
+            </label>
+            <select id="asset" class="engr-select" name="asset_id">
+              <option value="">Not specified</option>
+              {assets.map((a) => (
+                <option value={a.id} data-station-id={a.stationId} data-category={a.categoryId}>
+                  {a.label}
+                </option>
+              ))}
+            </select>
+            <p class="engr-field__hint">Choose the specific asset at the location, if known.</p>
           </div>
 
           <div class="engr-field">
@@ -106,24 +160,19 @@ if (allowed) {
                 <option value={c.id}>{c.name}</option>
               ))}
             </select>
-          </div>
-
-          <div class="engr-field">
-            <label for="asset">
-              Asset or equipment <span class="engr-field__hint">(optional)</span>
-            </label>
-            <select id="asset" class="engr-select" name="asset_id">
-              <option value="">Not specified</option>
-              {assets.map((a) => (
-                <option value={a.id} data-station-id={a.stationId}>{a.label}</option>
-              ))}
-            </select>
-            <p class="engr-field__hint">Choose the specific asset at the location, if known.</p>
+            <p id="category-hint" class="engr-field__hint" role="status" />
           </div>
 
           <div class="engr-field">
             <label for="issue">Issue</label>
-            <input id="issue" class="engr-input" name="issue" required maxlength="200" />
+            <input
+              id="issue"
+              class="engr-input"
+              name="issue"
+              value={source?.issue}
+              required
+              maxlength="200"
+            />
           </div>
 
           <div class="engr-field">
@@ -135,6 +184,7 @@ if (allowed) {
               class="engr-textarea"
               name="nature_of_breakdown"
               maxlength="1000"
+              set:text={source?.natureOfBreakdown ?? ''}
             />
           </div>
 
@@ -142,7 +192,7 @@ if (allowed) {
             <label for="priority">Priority</label>
             <select id="priority" class="engr-select" name="priority">
               {PRIORITIES.map((p) => (
-                <option value={p} selected={p === 'MEDIUM'}>
+                <option value={p} selected={p === (source?.priority ?? 'MEDIUM')}>
                   {p}
                 </option>
               ))}
@@ -150,14 +200,23 @@ if (allowed) {
           </div>
 
           <div class="engr-field engr-check">
-            <input id="repeat" type="checkbox" name="is_repeat_call" value="1" />
+            <input id="repeat" checked={!!source} type="checkbox" name="is_repeat_call" value="1" />
             <label for="repeat">This is a repeat call for the same issue</label>
           </div>
 
           <div class="engr-field">
-            <label for="attachment_file">Attach file <span class="engr-field__hint">(optional)</span></label>
-            <input type="file" class="engr-input" name="attachment_file" id="attachment_file"
-              accept={REQUEST_TYPES} aria-describedby="attachment-help" />
+            <label for="attachment_file">
+              Attach file <span class="engr-field__hint">(optional)</span>
+            </label>
+            <input
+              type="file"
+              class="engr-input"
+              name="attachment_file"
+              id="attachment_file"
+              data-max={MAX_BYTES}
+              accept={REQUEST_TYPES}
+              aria-describedby="attachment-help"
+            />
             <p class="engr-field__hint" id="attachment-help">
               Choose a PDF, JPEG, PNG, WebP or MP4 from your device (up to 2 MB).
             </p>
@@ -178,26 +237,128 @@ if (allowed) {
 </EngrLayout>
 
 <script>
-  // Keep the visible asset list consistent with the selected station.
-  // The API independently validates the relationship against the database.
   document.addEventListener('astro:page-load', () => {
-    // Cloudflare's DOM typings are not compatible with the querySelector<T>
-    // Element constraint here. Use a checked lookup and a narrow DOM assertion.
-    const station = document.getElementById('station') as unknown as HTMLSelectElement | null;
-    const asset = document.getElementById('asset') as unknown as HTMLSelectElement | null;
-    if (!station || !asset) return;
-    const filter = () => {
-      for (const option of Array.from(asset.options)) {
-        if (!option.value) continue;
-        const matches = !!station.value && option.dataset.stationId === station.value;
-        option.disabled = !matches;
-        option.hidden = !matches;
-        if (option.selected && !matches) asset.value = '';
-      }
+    const form = document.querySelector<HTMLFormElement>('#intake');
+    if (!form) return;
+    const station = form.querySelector('#station') as unknown as HTMLSelectElement;
+    const asset = form.querySelector('#asset') as unknown as HTMLSelectElement;
+    const category = form.querySelector('#category') as unknown as HTMLSelectElement;
+    const hint = form.querySelector<HTMLElement>('#category-hint')!;
+    const issue = form.querySelector<HTMLInputElement>('#issue')!;
+    const file = form.querySelector<HTMLInputElement>('#attachment_file')!;
+    const summary = form.querySelector<HTMLElement>('#intake-error')!;
+    const link = summary.querySelector('a')!;
+    const submit = form.querySelector<HTMLButtonElement>('[type=submit]')!;
+    const clear = () => {
+      summary.hidden = true;
+      form.querySelector('[aria-invalid]')?.removeAttribute('aria-invalid');
     };
-    station.addEventListener('change', filter);
-    filter();
+    function error(field: HTMLElement | HTMLSelectElement, message: string) {
+      clear();
+      link.href = '#' + field.id;
+      link.textContent = message;
+      link.onclick = (event) => {
+        event.preventDefault();
+        field.focus();
+      };
+      field.setAttribute('aria-invalid', 'true');
+      summary.querySelector('div')!.hidden = field !== file;
+      summary.hidden = false;
+      summary.focus();
+    }
+    function sync(reset = false) {
+      const hadSelection = Boolean(asset.value || category.value);
+      for (const option of asset.options) {
+        option.disabled = option.hidden =
+          !!option.value && option.dataset.stationId !== station.value;
+      }
+      if (reset) asset.value = category.value = '';
+      const recorded = asset.selectedOptions[0]?.dataset.category;
+      if (recorded || category.disabled) category.value = recorded || '';
+      category.disabled = !!recorded;
+      hint.textContent = recorded
+        ? 'Category comes from this asset. To correct it, contact asset administration.'
+        : (reset && hadSelection ? 'Location changed. Asset and category cleared. ' : '') +
+          'Choose a category if known. You can leave the asset unspecified.';
+    }
+    station.onchange = () => sync(true);
+    asset.onchange = () => sync();
+    sync();
+    const fileMessage = 'Choose a valid PDF, JPEG, PNG, WebP or MP4 up to 2 MB.';
+    function validFile() {
+      const item = file.files?.[0];
+      if (!item) return true;
+      if (
+        item.size &&
+        item.size <= Number(file.dataset.max) &&
+        /\.(pdf|jpe?g|png|webp|mp4)$/i.test(item.name) &&
+        (!item.type || file.accept.split(',').includes(item.type))
+      )
+        return true;
+      error(file, fileMessage);
+      return false;
+    }
+    file.onchange = () => {
+      clear();
+      validFile();
+    };
+    form.querySelector<HTMLButtonElement>('#replace-file')!.onclick = () => file.click();
+    form.querySelector<HTMLButtonElement>('#skip-file')!.onclick = () => {
+      file.value = '';
+      form.requestSubmit();
+    };
+    form.noValidate = true;
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      clear();
+      if (!station.value) return error(station, 'Choose a location.');
+      if (!issue.value.trim()) return error(issue, 'Describe the issue.');
+      if (!validFile()) return;
+      const body = new FormData(form);
+      body.set('category_id', category.value);
+      submit.disabled = true;
+      try {
+        const response = await fetch(form.action, {
+          method: 'POST',
+          body,
+          headers: { Accept: 'application/json' },
+        });
+        const data = (await response.json()) as {
+          ok?: boolean;
+          request_no: string;
+          error?: string;
+        };
+        if (response.ok && data.ok) {
+          location.assign('/requests?scope=all&created=' + encodeURIComponent(data.request_no));
+          return;
+        }
+        switch (data.error) {
+          case 'attachment':
+            error(file, fileMessage);
+            break;
+          case 'station':
+            error(station, 'Select an available location.');
+            break;
+          case 'followup':
+            error(station, 'Check the original rejected request and location.');
+            break;
+          case 'asset':
+            error(asset, 'Select an asset at this location.');
+            break;
+          case 'category':
+            error(
+              category.disabled ? asset : category,
+              'Choose a category matching the asset register.',
+            );
+            break;
+          default:
+            error(issue, 'Unable to save. Check the details and your access.');
+        }
+      } catch {
+        error(issue, 'Unable to confirm submission. Check the queue before trying again.');
+      }
+      submit.disabled = false;
+    };
   });
 </script>
-
-

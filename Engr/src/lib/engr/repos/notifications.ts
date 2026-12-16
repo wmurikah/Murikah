@@ -4,7 +4,7 @@
  * a recipient mark a row read or an operator retry a failed row.
  */
 import type { Client } from '@libsql/client/web';
-import { recordNotificationEvent } from '../notify/deliveryAudit';
+import { recordNotificationEvent } from '../notify/deliveryAudit.ts';
 
 // A recipient's own IN_APP rows: addressed directly, or to a contractor or
 // technician whose portal account they are.
@@ -150,7 +150,7 @@ export async function listInApp(
            WHERE org_id = ? AND channel = 'IN_APP' AND status IN ('QUEUED', 'SENT', 'READ')
              AND ${OWN_RECIPIENT}
         ORDER BY created_at DESC LIMIT ?`,
-    args: [orgId, userId, orgId, userId, orgId, userId, Math.max(1, Math.min(limit, 200))],
+    args: [orgId, userId, orgId, userId, orgId, userId, limit === -1 ? -1 : Math.max(1, Math.min(limit, 200))],
   });
   return res.rows.map((row) => ({
     id: String(row.id),
