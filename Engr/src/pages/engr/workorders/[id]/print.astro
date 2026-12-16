@@ -1,6 +1,8 @@
 ---
 export const prerender = false;
 
+import { workHistory } from '@engr/workHistory';
+import HistoryTime from '@/components/engr/HistoryTime.astro';
 import { workOrderPath } from '@engr/workOrderPath';
 import { actorDataScope } from '@engr/auth/dataScope';
 import { getEngrEnv } from '@engr/env';
@@ -23,14 +25,7 @@ const wo = await getWorkOrderForActor(
 if (!wo) return new Response('Work order not found', { status: 404 });
 Astro.response.headers.set('Cache-Control', 'private, no-store');
 const pin = stationMapUrl(wo);
-const milestones = [
-  ['Created', wo.createdAt],
-  ['Contractor accepted', wo.contractorAcceptedAt],
-  ['Technician assigned', wo.techAssignedAt],
-  ['Technician accepted', wo.techAcceptedAt],
-  ['On site', wo.onsiteAt],
-  ['Closed', wo.closedAt],
-];
+const milestones = workHistory(wo);
 ---
 
 <!doctype html>
@@ -67,8 +62,8 @@ const milestones = [
       </dl>
       <h2>Work history</h2>
       <dl>
-        {milestones.map(([label, date]) => date && (
-          <Fragment><dt>{label}</dt><dd>{shortDate(date)}</dd></Fragment>
+        {milestones.map(({ label, at }) => (at || label === 'Cancelled') && (
+          <Fragment><dt>{label}</dt><dd><HistoryTime at={at} /></dd></Fragment>
         ))}
       </dl>
       <footer>{wo.woNo} · Generated {shortDate(new Date().toISOString())}</footer>

@@ -36,7 +36,10 @@ const { POST: confirm } = await import('../src/pages/engr/api/workorders/[id]/co
 const { POST: submit } = await import('../src/pages/engr/api/workorders/[id]/jsa.ts');
 const { REPORTS, reportFilters, reportResults, parseReportDates } =
   await import('../src/lib/engr/reports/catalog.ts');
-const { getPendingNavigationCounts } = await import('../src/lib/engr/repos/navigationPending.ts');
+const { POST: decide } = await import('../src/pages/engr/api/rfqs/[id]/procurement-decision.ts');
+const { listPendingProcurement } = await import('../src/lib/engr/repos/rfqs.ts');
+const { historyTime, workHistory } = await import('../src/lib/engr/workHistory.ts');
+const { getPendingActions, getPendingNavigationCounts } = await import('../src/lib/engr/repos/navigationPending.ts');
 const { assignmentReview } = await import('../src/lib/engr/repos/workOrderQueues.ts');
 const { listForStationManager, listForEngineer, getWorkOrderForActor } =
   await import('../src/lib/engr/repos/workOrders.ts');
@@ -464,3 +467,82 @@ test('work order inbox retains personal history and resolves the correct portal'
   assert.equal(workOrderPath('job', 'technician'), '/technician/workorders/job');
   assert.equal(workOrderPath('job', 'station'), '/workorders/job');
 });
+
+test('personal queue uses badge scopes and resolves portal work and cancelled history', async t => {
+  const db = await setup(t);
+  await db.executeMultiple(`
+    INSERT INTO work_orders(id,org_id,wo_no,station_id,contractor_id,status,created_by,created_at)
+    VALUES ('a','o','WO-A','s','v','CONTRACTOR_NOTIFIED','creator','2026-01-01T06:00:00Z'),
+           ('b','o','WO-B','s','v','CANCELLED','creator','2026-01-01T06:00:00Z');
+    INSERT INTO audit_logs(org_id,actor_user_id,action,entity_type,entity_id,created_at)
+    VALUES ('o','manager','cancel','work_order','b','2026-01-01T07:00:00Z');
+  `);
+  const vendor = { ...manager, userId: 'vendor', roles: ['CONTRACTOR'],
+    perms: ['workorder.view','workorder.accept','quotes.view','quotes.submit','cost.view',
+      'cost.create','cost.submit','bill.view','bill.submit'] };
+  const today = '2026-01-01';
+  assert.deepEqual(await getPendingNavigationCounts(db, vendor, today), { workorders: 1 });
+  const items = await getPendingActions(db, vendor, today);
+  assert.deepEqual(items.map(i => i.href), ['/contractor/workorders/a']);
+  assert.deepEqual(await getPendingActions(db, { ...vendor, userId: 'tech' }, today), []);
+  const all = { ...manager, perms: (await db.execute('SELECT key FROM permissions')).rows.map(r => String(r.key)) };
+  assert.deepEqual(await getPendingActions(db, all, today), []);
+  const detail = (await getWorkOrderForActor(db, 'o', 'b', 'org', 'manager'))!;
+  assert.deepEqual(workHistory(detail).map(s => s.label), ['Created','Cancelled']);
+  assert.equal(workHistory({ ...detail, cancelledAt: null }).at(-1)?.at, null);
+  assert.equal(historyTime(detail.createdAt)?.local, '2026-01-01 09:00 EAT');
+  assert.equal(historyTime(detail.cancelledAt!)?.utc, '2026-01-01 07:00:00 UTC');
+  assert.equal(historyTime('2026-01-01T23:00:00Z')?.local, '2026-01-02 02:00 EAT');
+});
+
+for (const decision of ['return', 'cancel', 'approve']) {
+  test('procurement ' + decision + ' checks independence, MFA and the reviewed award', async t => {
+    const db = await setup(t);
+    await db.executeMultiple(`
+      INSERT INTO service_requests(id,org_id,request_no,station_id,raised_by,issue,status)
+        VALUES ('r','o','SR-A','s','station','Pump','ACCEPTED');
+      INSERT INTO rfqs(id,org_id,rfq_no,request_id,created_by,status,currency)
+        VALUES ('a','o','RFQ-A','r','creator','SENT_TO_PROCUREMENT','KES');
+      INSERT INTO quotes(id,org_id,rfq_id,contractor_id,total_minor,status,currency)
+        VALUES ('q','o','a','v',50000,'SELECTED','KES');
+      INSERT INTO audit_logs(org_id,actor_user_id,action,entity_type,entity_id)
+        VALUES ('o','tech','rfq.award','rfq','a');
+    `);
+    const actor = { ...manager, perms: ['rfq.award'] };
+    const today = '2026-01-01';
+    const version = async () => (await listPendingProcurement(db, 'o'))[0].version;
+    const body = { decision, reason: 'Pricing revised', version: await version(), confirm_cancel: 'a' };
+    assert.deepEqual((await getPendingActions(db, actor, today)).map(i => i.href),
+      ['/procurement/approvals?focus=a']);
+    for (const userId of ['creator','tech']) {
+      const ineligible = { ...actor, userId };
+      assert.deepEqual(await getPendingNavigationCounts(db, ineligible, today), {});
+      assert.deepEqual(await getPendingActions(db, ineligible, today), []);
+      assert.equal((await post(decide, 'a', ineligible, body)).status, 403);
+    }
+    assert.equal((await post(decide, 'a', manager, body)).status, 403);
+    assert.equal((await post(decide, 'a', { ...actor, mfaVerifiedAt: 0 }, body)).status, 403);
+    assert.equal((await post(decide, 'a', actor, { ...body, decision: 'reject', cancel: 1 })).status, 422);
+    if (decision === 'cancel') {
+      for (const invalid of [{ confirm_cancel: '' }, { confirm_cancel: 'other' }, { reason: ' ' }]) {
+        assert.equal((await post(decide, 'a', actor, { ...body, ...invalid })).status, 422);
+      }
+    }
+    await db.execute("UPDATE quotes SET total_minor = 51000 WHERE id = 'q'");
+    assert.equal((await post(decide, 'a', actor, body)).status, 409);
+    body.version = await version();
+    const response = await post(decide, 'a', actor, body);
+    assert.equal(response.status, decision === 'approve' ? 201 : 200, await response.text());
+    assert.equal((await post(decide, 'a', actor, body)).status, 409);
+    const status = (await db.execute("SELECT status FROM rfqs WHERE id='a'")).rows[0].status;
+    assert.equal(status, decision === 'cancel' ? 'CANCELLED' : decision === 'return' ? 'OPEN' : 'AWARDED');
+    assert.equal((await db.execute('SELECT id FROM work_orders')).rows.length, decision === 'approve' ? 1 : 0);
+    if (decision === 'return') {
+      assert.equal((await db.execute('SELECT status FROM quotes')).rows[0].status, 'SUBMITTED');
+    }
+    if (decision === 'cancel') {
+      const audit = await db.execute("SELECT after_json FROM audit_logs WHERE actor_user_id = 'manager'");
+      assert.match(String(audit.rows[0].after_json), /Pricing revised/);
+    }
+  });
+}

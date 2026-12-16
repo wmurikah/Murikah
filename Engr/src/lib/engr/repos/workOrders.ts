@@ -277,6 +277,7 @@ export interface WorkOrderDetail extends WorkOrderListRow, StationPin {
   techAcceptedAt: string | null;
   onsiteAt: string | null;
   closedAt: string | null;
+  cancelledAt: string | null;
 }
 
 const DRAFT_FIELDS = `CASE WHEN ${requestDraft} THEN wo.request_id END AS draft_request,
@@ -417,6 +418,11 @@ export async function getWorkOrderDetail(
                  wo.created_by, wo.station_id, wo.contractor_id, wo.technician_id, wo.sla_id,
                  wo.request_id, wo.contractor_accepted_at, wo.tech_assigned_at, wo.tech_accepted_at,
                  wo.onsite_at, wo.closed_at,
+                 CASE WHEN wo.status = 'CANCELLED' THEN (
+                   SELECT MAX(a.created_at) FROM audit_logs a
+                    WHERE a.org_id = wo.org_id AND a.entity_type = 'work_order'
+                      AND a.entity_id = wo.id AND a.action = 'cancel'
+                 ) END AS cancelled_at,
                  s.name AS station_name, s.station_manager_id AS station_manager_id,
                  c.name AS contractor_name, c.portal_user_id AS contractor_portal_user_id,
                  t.full_name AS technician_name, t.portal_user_id AS technician_portal_user_id,
@@ -466,6 +472,7 @@ export async function getWorkOrderDetail(
     techAssignedAt: row.tech_assigned_at == null ? null : String(row.tech_assigned_at),
     techAcceptedAt: row.tech_accepted_at == null ? null : String(row.tech_accepted_at),
     onsiteAt: row.onsite_at == null ? null : String(row.onsite_at),
+    cancelledAt: row.cancelled_at == null ? null : String(row.cancelled_at),
     closedAt: row.closed_at == null ? null : String(row.closed_at),
   };
 }

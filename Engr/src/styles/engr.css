@@ -515,7 +515,7 @@
 }
 
 /* Keep the desktop content in place while the rail expands over it. */
-.engr-navclose { display: none; }
+.engr-pin, .engr-navclose { display: none; }
 .engr-sidenav { min-height: 0; }
 .engr-sidebar { overflow-y: auto; }
 .engr-account__signout svg { flex: none; }
@@ -534,7 +534,21 @@
     overflow-x: hidden;
     white-space: nowrap;
   }
-  .engr-sidebar:is(:hover, :has(:focus-visible)) {
+  .engr-shell.is-pinned { grid-template-columns: 16rem minmax(0, 1fr); }
+  .is-enhanced .engr-pin {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2.75rem;
+    height: 2.75rem;
+    background: transparent;
+    color: inherit;
+    border: 1px solid transparent;
+    border-radius: .5rem;
+    cursor: pointer;
+  }
+  .engr-pin:hover, .engr-pin[aria-pressed=true] { background: #ffffff20; border-color: currentColor; }
+  .is-pinned .engr-sidebar, .engr-sidebar:is(:hover, :has(:focus-visible)) {
     width: 16rem;
     box-shadow: 6px 0 18px #0b173326;
   }
@@ -551,7 +565,8 @@
   }
   .engr-navlink__icon { width: 1.15rem; height: 1.15rem; }
   .engr-account .engr-account__signout { justify-content: flex-start; padding-left: 1rem; overflow: hidden; }
-  .engr-sidebar:not(:hover, :has(:focus-visible)) {
+  .engr-shell:not(.is-pinned) .engr-sidebar:not(:hover, :has(:focus-visible)) {
+    .engr-pin { position: absolute; left: 12rem; }
     .engr-navgroup__label, .engr-navgroup__chevron, .engr-navlink__label,
     .engr-account__id, .engr-account__signout span, .engr-orgid__text,
     .engr-switcher { opacity: 0; }
@@ -1135,6 +1150,12 @@ input.engr-switch:hover {
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
+}
+.engr-main > .engr-link:not([hidden]) {
+  display: inline-block;
+  margin: 0 1.25rem .75rem 0;
+  text-decoration: underline;
+  text-underline-offset: .2em;
 }
 .engr-link:hover {
   text-decoration: underline;

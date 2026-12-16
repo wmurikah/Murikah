@@ -35,17 +35,18 @@ export const POST: APIRoute = async ({ request, locals, params }) => {
 
   const body = await readBody(request);
   const decision = str(body.decision).trim();
-  if (decision !== 'approve' && decision !== 'reject') {
+  if (body.cancel != null || (decision !== 'approve' && decision !== 'return' && decision !== 'cancel')) {
     return wantsJson(request)
-      ? jsonResponse({ error: 'validation', message: 'Choose approve or reject.' }, 422)
+      ? jsonResponse({ error: 'validation', message: 'Choose approve, return for revision or cancel.' }, 422)
       : redirectResponse(request, back, 'error=validation');
   }
   const reason = str(body.reason).trim();
-  const cancel = ['1', 'true', 'on'].includes(str(body.cancel).trim());
+  const version = str(body.version);
+  const confirmation = str(body.confirm_cancel);
 
   const db = await getDb(getEngrEnv(), locals);
   const actor = { orgId: engr.orgId, userId: engr.userId, perms: engr.perms, roles: engr.roles };
-  const result = await decideProcurement(db, actor, id, decision, { reason, cancel });
+  const result = await decideProcurement(db, actor, id, decision, { reason, version, confirmation });
 
   if (result.ok) {
     if (result.outcome === 'awarded') {

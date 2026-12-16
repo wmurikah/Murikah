@@ -221,7 +221,7 @@ export async function listCostableWorkOrders(
              AND NOT EXISTS (
                SELECT 1 FROM work_costs wc WHERE wc.work_order_id = wo.id AND wc.org_id = wo.org_id AND wc.status != 'REJECTED'
              )
-        ORDER BY wo.created_at DESC LIMIT 100`,
+        ORDER BY wo.created_at DESC`,
     args: [orgId, contractorId],
   });
   return res.rows.map((w) => ({

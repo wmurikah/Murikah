@@ -1,0 +1,19 @@
+---
+import { historyTime } from '@engr/workHistory';
+
+interface Props {
+  at: string | null;
+}
+const stamp = Astro.props.at && historyTime(Astro.props.at);
+---
+
+{
+  stamp ? (
+    <time datetime={stamp.iso}>
+      {stamp.local}
+      <small style="display:block">{stamp.utc}</small>
+    </time>
+  ) : (
+    'Time unavailable'
+  )
+}

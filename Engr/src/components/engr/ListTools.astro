@@ -1,6 +1,7 @@
 <template id="engr-list-tools">
   <div class="engr-list-tools">
-    <div class="tools">
+    <button type="button" class="engr-btn engr-btn--secondary" data-toggle-tools hidden>Filters</button>
+    <div class="tools" data-controls>
       <label class="search">
         <span class="engr-vh">Search list</span>
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -55,7 +56,7 @@
 
   // Keep a single return point per tab. Never restore rows from storage.
   type ReturnPoint = {
-    index: number; user: string; url: string; detail: string; time: number; search: string; group: string;
+    index: number; user: string; url: string; detail: string; expanded: boolean; time: number; search: string; group: string;
     filters: [string, string[]][]; page: number; full: boolean; y: number; top: number; left: number;
   };
   const storageKey = 'engr.register.return';
@@ -154,6 +155,31 @@
       tools.classList.add('report-tools');
       group.closest('label')!.prepend('Preview only · ');
     }
+    const toggleTools = tools.querySelector<HTMLButtonElement>('[data-toggle-tools]')!;
+    const controls = tools.querySelector<HTMLElement>('[data-controls]')!;
+    const short = rows.length <= 5 && !reportForm;
+    const headerLabels = new Map<HTMLButtonElement, HTMLElement>();
+    function showFilters(open: boolean) {
+      controls.hidden = !open;
+      toggleTools.setAttribute('aria-expanded', String(open));
+      for (const [button, label] of headerLabels) {
+        button.hidden = !open;
+        label.hidden = open;
+      }
+    }
+    if (short) {
+      controls.id = 'engr-controls-' + index;
+      toggleTools.hidden = false;
+      toggleTools.setAttribute('aria-controls', controls.id);
+      for (const [key, button] of headers) {
+        const label = document.createElement('span');
+        label.textContent = key;
+        button.parentElement!.appendChild(label);
+        headerLabels.set(button, label);
+      }
+      toggleTools.onclick = () => showFilters(!!controls.hidden);
+      showFilters(false);
+    }
     const filters: Filters = new Map();
     const query = () => search.value.trim().toLowerCase();
 
@@ -195,6 +221,9 @@
       updateCount(found.length);
       if (register) wrapper.scrollTop = 0;
       reset.disabled = !filters.size && !search.value && !group.value;
+      if (short) toggleTools.textContent = reset.disabled
+        ? `Filters · ${rows.length} ${rows.length === 1 ? 'record' : 'records'}`
+        : `Filters active · ${found.length} of ${rows.length}`;
       empty.hidden = visible.length > 0;
       chips.replaceChildren();
       keys.forEach(key => {
@@ -398,7 +427,7 @@
       const link = (event.target as Element).closest('a');
       if (!(link instanceof HTMLAnchorElement) || link.origin !== location.origin || !actor()) return;
       const point: ReturnPoint = {
-        index, user: actor()!, url, detail: link.pathname, time: Date.now(), search: search.value,
+        index, user: actor()!, url, detail: link.pathname + link.search, expanded: !controls.hidden, time: Date.now(), search: search.value,
         group: group.value, filters: Array.from(filters, ([key, set]) => [key, [...set]]),
         page, full: list.classList.contains('full-table'), y: scrollY,
         top: wrapper.scrollTop, left: wrapper.scrollLeft,
@@ -408,6 +437,7 @@
     const point = previous();
     if (point?.url !== url || point.index !== index) return render();
     try { sessionStorage.removeItem(storageKey); } catch { /* optional */ }
+    if (short) showFilters(point.expanded);
     search.value = point.search;
     group.value = point.group;
     setFull(point.full);
@@ -416,15 +446,18 @@
     requestAnimationFrame(() => {
       wrapper.scrollTo(point.left, point.top);
       window.scrollTo({ top: point.y, behavior: 'instant' });
-      const link = Array.from(wrapper.querySelectorAll('a')).find(a => a.pathname === point.detail);
-      (link ?? search).focus({ preventScroll: true });
+      const link = Array.from(wrapper.querySelectorAll('a')).find(a => a.pathname + a.search === point.detail);
+      (link ?? (controls.hidden ? toggleTools : search)).focus({ preventScroll: true });
     });
   }
 
   document.addEventListener('astro:page-load', () => {
     const point = previous();
     const back = document.querySelector<HTMLAnchorElement>('[data-register-back]');
-    if (point?.detail === location.pathname && back && point.url.split('?')[0] === back.pathname)
+    const actionsBack = document.querySelector<HTMLAnchorElement>('[data-actions-back]');
+    const returning = point?.detail === location.pathname + location.search;
+    if (actionsBack) actionsBack.hidden = !(returning && point?.url === '/actions');
+    if (returning && point && back && point.url.split('?')[0] === back.pathname)
       back.href = point.url;
     if (!('showPopover' in HTMLElement.prototype)) return;
     document.querySelectorAll<HTMLElement>('.engr-main .engr-tablewrap > .engr-table, .engr-main [data-engr-list]')
@@ -437,6 +470,7 @@
   @media (min-width: 48.01rem) {
     [data-layout], [data-navigation]:has([data-prev][hidden]) { display: none; }
   }
+  [data-toggle-tools] { margin-bottom: .5rem; white-space: normal; }
   .picker { width: auto; max-width: 100%; }
   @media (min-width: 64rem) {
     .for-table .picker { display: none; }
@@ -472,7 +506,7 @@
   }
   :global(.engr-tablewrap:has(> [data-enhanced])) { max-height: 70dvh; }
   :global(.engr-table[data-enhanced] thead) { position: sticky; top: 0; z-index: 1; }
-  :global(.engr-table thead th:has([data-column])) { padding: 0; }
+  :global(.engr-table thead th:has([data-column]:not([hidden]))) { padding: 0; }
   [data-column] {
     display: flex;
     align-items: center;

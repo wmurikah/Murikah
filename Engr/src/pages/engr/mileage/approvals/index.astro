@@ -22,13 +22,18 @@ const errorCode = Astro.url.searchParams.get('error');
 const done = Astro.url.searchParams.get('done');
 
 let rows: PendingClaimRow[] = [];
+const focus = Astro.url.searchParams.get('focus');
 if (allowed) {
   const db = await getDb(getEngrEnv(), Astro.locals);
   rows = await listPendingClaims(db, engr.orgId);
+  if (focus) {
+    rows = rows.filter(row => row.id === focus);
+  }
 }
 ---
 
 <EngrLayout title="Mileage approvals">
+  {focus && allowed && <a class="engr-link" href={Astro.locals.engrPath ?? Astro.url.pathname}>Show full queue</a>}
   <div class="engr-page-head">
     <div>
       <h1>Mileage approvals</h1>
