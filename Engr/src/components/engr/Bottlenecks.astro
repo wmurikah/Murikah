@@ -19,14 +19,21 @@ const rows =
 
 <section class="engr-panel" id="bottlenecks">
   <h2>Operational bottlenecks</h2>
-  <p>
-    Active steps across your departments, ordered by deadline. Age runs from the latest stage
-    update.
-  </p>
+  <p>Open a record to review available actions. Age runs from the latest stage update.</p>
   <nav aria-label="Monitor workflow" class="engr-actionbar">
-    <a href="/#bottlenecks">All open steps ({tasks.length})</a>
-    <a href="/?delays=overdue#bottlenecks">Overdue ({overdue.length})</a>
-    <a href="/?delays=unset#bottlenecks">No target ({tasks.filter((t) => !t.due).length})</a>
+    <a
+      href="/actions?view=operations#bottlenecks"
+      aria-current={rows === tasks ? 'page' : undefined}>All open steps ({tasks.length})</a
+    >
+    <a
+      href="/actions?view=operations&delays=overdue#bottlenecks"
+      aria-current={filter === 'overdue' ? 'page' : undefined}>Overdue ({overdue.length})</a
+    >
+    <a
+      href="/actions?view=operations&delays=unset#bottlenecks"
+      aria-current={filter === 'unset' ? 'page' : undefined}
+      >No target ({tasks.filter((t) => !t.due).length})</a
+    >
     {
       can('slas.manage') && can('slas.view') && (
         <a href="/admin/slas#workflow-alerts">Set reminder rules</a>
@@ -38,7 +45,7 @@ const rows =
       <p class="engr-empty">No matching steps.</p>
     ) : (
       <div class="engr-tablewrap engr-monitor">
-        <table data-register class="engr-table" aria-label="Operational bottlenecks">
+        <table data-register data-compact class="engr-table" aria-label="Operational bottlenecks">
           <thead>
             <tr>
               <>
@@ -57,9 +64,9 @@ const rows =
           <tbody>
             {rows.map((t) => (
               <tr>
-                <td>
+                <td data-filter-value={t.ref}>
                   <a class="engr-record-link" href={t.href}>
-                    {t.ref}
+                    Open {t.ref}
                   </a>
                 </td>
                 <td class:list={[{ 'engr-late': t.due && Date.parse(t.due) < now }]}>

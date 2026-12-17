@@ -90,7 +90,7 @@ const rateMajor = (rateMinor / 100).toFixed(2);
       </p>
     ) : (
       <>
-        <TaskSummary kind="lpo" id={lpo.id} />
+        <TaskSummary kind="lpo" id={lpo.id} actionLink={canShowForm ? "#claim-mileage" : undefined} button="Claim mileage" />
         <dl class="engr-detail">
           <dt>Status</dt>
           <dd>
@@ -160,7 +160,7 @@ const rateMajor = (rateMinor / 100).toFixed(2);
               One claim covers the whole trip, not one per station. The rate is KES {rateMajor} per
               kilometre; the approver confirms the final amount.
             </p>
-            <form
+            <form id="claim-mileage"
               method="post"
               action={`/api/lpos/${lpoId}/mileage`}
               class="engr-form"

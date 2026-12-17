@@ -1,7 +1,7 @@
 import type { Client } from '@libsql/client/web';
 import { contractorReady, pendingArrival } from '../repos/workOrderQueues.ts';
 import { assignmentKey } from '../repos/adminSlas.ts';
-import { scheduleProblem } from './maintenanceGate.ts';
+import { scheduleProblem, visitProblem, pendingVisit } from './maintenanceGate.ts';
 import { payableBill } from './sod.ts';
 import { dueTime, label } from './presentation.ts';
 import { nextStep, workStatus } from '../workOrderGuidance.ts';
@@ -88,10 +88,9 @@ const sources: Record<Kind, Source> = {
   },
   pm_occurrence: {
     alias: 'o',
-    select: `s.name ref,o.updated_at since,o.due_date due,s.status schedule_status,CASE WHEN s.status='PAUSED' THEN 'Review and activate the schedule before allocation.' ELSE ${scheduleProblem()} END problem`,
+    select: `s.name ref,o.updated_at since,o.due_date due,s.status schedule_status,${visitProblem} problem`,
     from: 'pm_occurrences o JOIN pm_schedules s ON s.id=o.pm_schedule_id AND s.org_id=o.org_id',
-    where:
-      "s.status IN ('ACTIVE','PAUSED') AND o.status IN ('SCHEDULED','NOTIFIED_1M','NOTIFIED_2W','MISSED')",
+    where: `s.status IN ('ACTIVE','PAUSED') AND ${pendingVisit}`,
   },
   rfq: {
     alias: 'rq',
@@ -145,11 +144,16 @@ const sources: Record<Kind, Source> = {
   },
 };
 
-function statement(orgId: string, kind: Kind, id?: string) {
+function statement(orgId: string, kind: Kind, id?: string | string[]) {
   const { alias, select, from, where } = sources[kind];
+  const restriction = Array.isArray(id)
+    ? `AND ${alias}.id IN (SELECT value FROM json_each(?))`
+    : id !== undefined
+      ? `AND ${alias}.id=?`
+      : '';
   return {
-    sql: `SELECT ${alias}.id,${alias}.status,${select} FROM ${from} WHERE ${alias}.org_id=? AND ${where} ${id !== undefined ? `AND ${alias}.id=?` : ''}`,
-    args: id !== undefined ? [orgId, id] : [orgId],
+    sql: `SELECT ${alias}.id,${alias}.status,${select} FROM ${from} WHERE ${alias}.org_id=? AND ${where} ${restriction}`,
+    args: id !== undefined ? [orgId, Array.isArray(id) ? JSON.stringify(id) : id] : [orgId],
   };
 }
 const manager = 'Engineering manager';
@@ -265,11 +269,11 @@ export function describe(kind: Kind, r: Row, policy: Policy) {
     case 'pm_occurrence':
       covered = r.schedule_status === 'ACTIVE';
       due = dueTime(String(r.due));
-      permission = r.problem || code === 'MISSED' ? 'pm.edit' : 'pm.allocate';
+      permission = r.problem ? 'pm.edit' : 'pm.allocate';
       action = String(
         r.problem ??
           (code === 'MISSED'
-            ? 'Review missed visit and reschedule'
+            ? 'Review overdue visit and allocate work'
             : 'Allocate contractor and create work order'),
       );
       break;
@@ -432,3 +436,47 @@ export async function loadTasks(db: Client, orgId: string, selected: Kind[], pol
       (a, b) => (a.due ?? '9999').localeCompare(b.due ?? '9999') || a.since.localeCompare(b.since),
     );
 }
+
+/** Enrich an already authorised queue. Keep paused/linked detail steps and never scan
+ * other records for a portal user. Only render the fields intended for this audience. */
+export async function queueTasks(db: Client, orgId: string, records: { kind: Kind; id: string }[]) {
+  const tasks = new Map<string, Task>();
+  if (!records.length) return tasks;
+  const selected = [...new Set(records.map((r) => r.kind))];
+  const policy = await loadPolicy(db, orgId);
+  const results = await db.batch(
+    selected.map((kind) =>
+      statement(
+        orgId,
+        kind,
+        records.filter((r) => r.kind === kind).map((r) => r.id),
+      ),
+    ),
+    'read',
+  );
+  results.forEach((result, i) => {
+    for (const row of result.rows) {
+      const task = describe(selected[i], row, policy);
+      tasks.set(task.kind + ':' + task.id, task);
+    }
+  });
+  return tasks;
+}
+
+export function invitationStep(dueDate: string | null) {
+  return {
+    status: 'Awaiting your quotation',
+    owner: 'Your company',
+    action: 'Submit your quotation or decline the invitation.',
+    due: dueTime(dueDate),
+    escalation: manager,
+  };
+}
+
+export const costIntakeStep = {
+  status: 'Work closed · cost outstanding',
+  owner: 'Your company',
+  action: 'Create a cost for the completed work',
+  due: null,
+  escalation: 'Engineering manager',
+};

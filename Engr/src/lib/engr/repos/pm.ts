@@ -5,7 +5,7 @@
  * when a due date moves.
  */
 import type { Client } from '@libsql/client/web';
-import { scheduleProblem } from '../workflow/maintenanceGate.ts';
+import { scheduleProblem, visitProblem, pendingVisit } from '../workflow/maintenanceGate.ts';
 import { enqueue } from '../notify';
 import { staleStamps, eatDateString, systemClock } from '../time';
 import {
@@ -508,8 +508,8 @@ export async function getOccurrence(
   const res = await db.execute({
     sql: `SELECT o.id, o.due_date, o.status, o.notified_1m_at, o.notified_2w_at,
                  s.id AS schedule_id, s.name AS schedule_name, s.checklist_template_id,
-                 CASE WHEN s.status <> 'ACTIVE' THEN 'Review and activate the schedule before allocation.'
-                      ELSE ${scheduleProblem()} END AS problem,
+                 CASE WHEN NOT ${pendingVisit} AND o.status='MISSED' THEN 'Review the current visit on the schedule.'
+                      ELSE ${visitProblem} END AS problem,
                  st.name AS station_name, c.name AS contractor_name
             FROM pm_occurrences o
             JOIN pm_schedules s ON s.id = o.pm_schedule_id AND s.org_id=o.org_id

@@ -7,8 +7,9 @@
  * Keep these state predicates aligned with the existing workflow endpoints.
  * This is a read-only presentation layer; it never changes workflow state.
  */
+import { queueTasks, invitationStep, costIntakeStep, type Kind } from '../workflow/monitor.ts';
 import type { Client } from '@libsql/client/web';
-import { allocatableSchedule, scheduleProblem } from '../workflow/maintenanceGate.ts';
+import { allocatableSchedule, scheduleProblem, visitProblem, pendingVisit } from '../workflow/maintenanceGate.ts';
 import { independentSql, payableBill, payerSql } from '../workflow/sod.ts';
 import { workOrderPath } from '../workOrderPath.ts';
 import { alwaysApproveRoles, senderSql } from './procurement.ts';
@@ -46,7 +47,10 @@ export interface PendingNavActor {
   perms: readonly string[];
 }
 
+type QueueKind = Kind | 'invitation' | 'cost_intake';
+
 export interface CountStatement {
+  kind: QueueKind;
   key: PendingNavKey;
   sql: string;
   recordsSql: string;
@@ -81,6 +85,7 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
   // Counts and links share the complete FROM/WHERE clause and bound parameters.
   const add = (
     key: PendingNavKey,
+    kind: QueueKind,
     action: string,
     fields: string,
     path: CountStatement['path'],
@@ -89,6 +94,7 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
   ) =>
     statements.push({
       key,
+      kind,
       action,
       path,
       args,
@@ -103,6 +109,7 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
     if (sql !== '0')
       add(
         'requests',
+        'service_request',
         'Review request',
         `sr.id, sr.request_no`,
         (id) => '/requests/' + id,
@@ -122,6 +129,7 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
         const alias = scope === 'contractor' ? 'c' : 't';
         add(
           'workorders',
+          'work_order',
           'Review work order',
           `wo.id, wo.status, wo.wo_no`,
           (id) => workOrderPath(id, scope),
@@ -133,8 +141,9 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
     } else if (mayReviewAssignment(actor))
       add(
         'workorders',
+        'work_order',
         'Review assignment',
-        `wo.request_id, wo.wo_no`,
+        `wo.request_id, wo.id AS task_id, wo.wo_no`,
         (id) => '/requests/' + id + '#review-assignment',
         `FROM work_orders wo WHERE wo.org_id = ? AND wo.deleted_at IS NULL
         AND ${requestDraft} AND wo.created_by <> ? AND ${contractorReady}`,
@@ -145,8 +154,9 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
   if (scope === 'contractor' && has('quotes.view') && has('quotes.submit'))
     add(
       'rfqs',
+      'invitation',
       'Respond to RFQ',
-      `rq.id, rq.rfq_no`,
+      `rq.id, rq.due_date, rq.rfq_no`,
       (id) => '/contractor/rfqs/' + id,
       "FROM rfq_invitations i JOIN contractors c ON c.id = i.contractor_id AND c.org_id = i.org_id JOIN rfqs rq ON rq.id = i.rfq_id AND rq.org_id = i.org_id WHERE i.org_id = ? AND c.portal_user_id = ? AND i.status <> 'DECLINED' AND rq.status = 'OPEN' AND rq.released_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM quotes q WHERE q.rfq_id = rq.id AND q.contractor_id = c.id AND q.org_id = i.org_id AND q.status IN ('SUBMITTED','SELECTED'))",
       [orgId, userId],
@@ -171,6 +181,7 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
     if (conditions.length)
       add(
         'rfqs',
+        'rfq',
         'Review RFQ',
         `rq.id, rq.rfq_no`,
         (id) => '/rfqs/' + id,
@@ -190,19 +201,31 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
     if (conditions.length)
       add(
         'maintenance',
+        'pm_schedule',
         'Review maintenance schedule',
         `p.id, p.name`,
         (id) => '/pm/schedules/' + id,
         'FROM pm_schedules p WHERE p.org_id = ? AND (' + conditions.join(' OR ') + ')',
         args,
       );
+    if (has('pm.edit'))
+      add(
+        'maintenance',
+        'pm_occurrence',
+        'Correct maintenance setup',
+        `o.id, s.name || ' · ' || o.due_date`,
+        (id) => '/pm/occurrences/' + id,
+        `FROM pm_occurrences o JOIN pm_schedules s ON s.id=o.pm_schedule_id AND s.org_id=o.org_id
+         WHERE o.org_id=? AND s.status='ACTIVE' AND ${pendingVisit} AND (${visitProblem}) IS NOT NULL`,
+      );
     if (has('pm.allocate'))
       add(
         'maintenance',
+        'pm_occurrence',
         'Allocate maintenance',
         `o.id, (SELECT p.name FROM pm_schedules p WHERE p.org_id = o.org_id AND p.id = o.pm_schedule_id) || ' · ' || o.due_date`,
         (id) => '/pm/occurrences/' + id,
-        "FROM pm_occurrences o JOIN pm_schedules s ON s.id=o.pm_schedule_id AND s.org_id=o.org_id WHERE o.org_id = ? AND o.due_date <= ? AND o.status IN ('SCHEDULED','NOTIFIED_1M','NOTIFIED_2W') AND "+allocatableSchedule,
+        "FROM pm_occurrences o JOIN pm_schedules s ON s.id=o.pm_schedule_id AND s.org_id=o.org_id WHERE o.org_id = ? AND o.due_date <= ? AND "+allocatableSchedule,
         [orgId, today],
       );
   }
@@ -228,6 +251,7 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
     if (conditions.length)
       add(
         'lpos',
+        'lpo',
         'Review LPO',
         `l.id, l.lpo_no`,
         (id) => '/lpos/' + id,
@@ -243,6 +267,7 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
   )
     add(
       'stationConfirmations',
+      'work_order',
       'Confirm site work',
       `wo.id, wo.status, wo.wo_no`,
       (id) => workOrderPath(id, scope),
@@ -253,6 +278,7 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
   if (scope === 'org' && has('rfq.award'))
     add(
       'procurementApprovals',
+      'rfq',
       'Review procurement award',
       `rq.id, rq.rfq_no`,
       (id) => '/procurement/approvals?focus=' + id,
@@ -269,6 +295,7 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
   if (scope === 'org' && has('cost.approve')) {
     add(
       'mileageApprovals',
+      'mileage',
       'Review mileage',
       `id, (SELECT l.lpo_no FROM lpos l WHERE l.org_id = mileage_claims.org_id AND l.id = mileage_claims.lpo_id)`,
       (id) => '/mileage/approvals?focus=' + id,
@@ -276,6 +303,7 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
     );
     add(
       'costApprovals',
+      'work_cost',
       'Review cost',
       `wc.id, ${costLabel}`,
       (id) => (has('cost.view') ? '/costs/' + id : '/costs/approvals?focus=' + id),
@@ -290,6 +318,7 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
     if (has('bill.approve.finance')) statuses.push("'PENDING_L3_FC'");
     add(
       'billApprovals',
+      'bill',
       'Review bill',
       `id, bill_no`,
       (id) => (has('bill.view') ? '/bills/' + id : '/bills/approvals?focus=' + id),
@@ -302,6 +331,7 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
     if (has('cost.view') && has('cost.submit'))
       add(
         'costs',
+        'work_cost',
         'Prepare or submit cost',
         `wc.id, ${costLabel}`,
         (id) => '/costs/' + id,
@@ -311,6 +341,7 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
     if (has('cost.view') && has('cost.create'))
       add(
         'costs',
+        'cost_intake',
         'Raise cost',
         `wo.id, wo.wo_no`,
         (id) => '/contractor/costs?workorder=' + id,
@@ -320,6 +351,7 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
     if (has('bill.view') && has('bill.submit'))
       add(
         'bills',
+        'bill',
         'Prepare or submit bill',
         `b.id, b.bill_no`,
         (id) => '/bills/' + id,
@@ -331,6 +363,7 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
   if (scope === 'org' && has('payment.record'))
     add(
       'payments',
+      'bill',
       'Record payment',
       `b.id, b.bill_no`,
       (id) => '/payments?focus=' + id,
@@ -372,6 +405,7 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
     if (clauses.length)
       add(
         'assetTransfers',
+        'asset_transfer',
         'Review asset transfer',
         `tr.id, (SELECT a.tag FROM assets a WHERE a.org_id = tr.org_id AND a.id = tr.asset_id) || ' · ' || fs.name || ' → ' || ts.name`,
         (id) => '/admin/assets/transfers/' + id,
@@ -414,6 +448,7 @@ function workAction(key: PendingNavKey, status: string, fallback: string) {
     if (status === 'CONTRACTOR_ACCEPTED') return 'Assign technician';
     if (status === 'TECH_ASSIGNED') return 'Review assigned job';
     if (status === 'TECH_ACCEPTED') return 'Request arrival confirmation';
+    if (status === 'TECH_ONSITE') return 'Review on-site work';
     if (status === 'IN_PROGRESS') return 'Complete job';
   }
   return fallback;
@@ -426,13 +461,25 @@ export async function getPendingActions(db: Client, actor: PendingNavActor, toda
     plan.map(({ recordsSql, args }) => ({ sql: recordsSql, args })),
     'read',
   );
-  return results.flatMap(({ rows }, i) => {
-    const { key, action, path } = plan[i];
+  const records = results.flatMap(({ rows }, i) => {
+    const { key, kind, action, path } = plan[i];
     return rows.map((row) => ({
-      key,
+      key, kind,
+      id: String(row.task_id ?? row[0]),
+      due: row.due_date == null ? null : String(row.due_date),
       action: workAction(key, String(row.status), action),
       label: String(row.label ?? row[0]),
       href: path(encodeURIComponent(String(row[0]))),
     }));
   });
+
+  // Invitations use only the contractor's own due date. The internal RFQ
+  // projection includes other bidders and must never reach this queue.
+  const tasks = await queueTasks(db, actor.orgId, records.flatMap(({kind, id}) =>
+    kind === 'invitation' || kind === 'cost_intake' ? [] : [{kind, id}]));
+  return records.map(({kind, id, due, ...record}) => ({
+    ...record, id,
+    kind: kind === 'invitation' ? 'rfq' as const : kind === 'cost_intake' ? 'work_cost' as const : kind,
+    task: kind === 'invitation' ? invitationStep(due) : kind === 'cost_intake' ? costIntakeStep : tasks.get(kind + ':' + id),
+  }));
 }

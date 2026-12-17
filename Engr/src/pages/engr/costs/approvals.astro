@@ -2,6 +2,8 @@
 export const prerender = false;
 
 /** Engineering-manager cost approvals, including any in-flight legacy level 2 rows. */
+import { queueTasks, type Task } from '@engr/workflow/monitor';
+import TaskSummary from '@/components/engr/TaskSummary.astro';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
@@ -32,6 +34,10 @@ const sections = [
   section('Engineering approval', l1),
   l2.length > 0 ? section('Legacy level 2', l2) : null,
 ].filter((s): s is { title: string; rows: CostListRow[] } => s !== null);
+const records = sections.flatMap(section => section.rows.map(r => ({ kind: 'work_cost' as const, id: r.id })));
+const summaries = records.length
+  ? await queueTasks(await getDb(getEngrEnv(), Astro.locals), engr.orgId, records)
+  : new Map<string, Task>();
 ---
 
 <EngrLayout title="Cost approvals">
@@ -57,12 +63,13 @@ const sections = [
               <p class="engr-empty">Nothing awaiting {s.title.toLowerCase()}.</p>
             ) : (
               <div class="engr-tablewrap" style="margin-top:0.5rem">
-                <table data-register class="engr-table" aria-label={`${s.title} costs`}>
+                <table data-register data-compact class="engr-table" aria-label={`${s.title} costs`}>
                   <thead>
                     <tr>
                       <th scope="col">Work order</th>
                       <th scope="col">Contractor</th>
                       <th scope="col">Total</th>
+                      <th data-no-filter scope="col">Approval step</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -73,6 +80,13 @@ const sections = [
                         </td>
                         <td>{r.contractorName}</td>
                         <td>{formatMoneyMinor(r.totalMinor, r.currency)}</td>
+                        <td class="engr-wrap">
+                          {summaries.has('work_cost:' + r.id) && <details>
+                            <summary>Review step</summary>
+                            <TaskSummary kind="work_cost" id={r.id} item={summaries.get('work_cost:' + r.id)}
+                              actionLink={`/costs/${r.id}`} button="Open for review" />
+                          </details>}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

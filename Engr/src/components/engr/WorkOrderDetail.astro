@@ -66,6 +66,20 @@ const jobCardFiles = actor.perms.includes('jobcard.view')
   : [];
 const pin = stationMapUrl(wo);
 const reviewing = has('confirm_closure') || has('reopen');
+function primaryAction() {
+  if (review?.href) return [review.href, 'Review assignment'];
+  if (has('assign_technician')) return ['#assign-technician', 'Assign technician'];
+  if (reviewing) return ['#review-work', 'Review work'];
+  if (has('contractor_accept') && has('contractor_reject')) return ['#respond-order', 'Review order'];
+  if (has('technician_accept') || has('technician_reject')) return ['#assignment-decision', 'Review assignment'];
+  if (has('submit_jsa_request_arrival') && !wo.arrivalPending) return ['#safety-arrival', 'Review safety and arrival'];
+  if (has('confirm_arrival') && wo.arrivalPending) return ['#confirm-arrival', 'Review arrival'];
+  if (has('start_work')) return ['#start-work', 'Review on-site work'];
+  if (has('submit_jobcard_request_closure')) return ['#complete-job', 'Complete job'];
+  if (reminder?.code === 'ready') return ['#remind-contractor', 'Review reminder'];
+  return [];
+}
+const [actionLink, button] = primaryAction();
 const errorMessage =
   errorCode === 'technician'
     ? 'That technician is unavailable. Choose an active member of your team with a linked Technician account.'
@@ -110,7 +124,7 @@ const errorMessage =
   )
 }
 {wo.breakdown && <p>{wo.breakdown}</p>}
-<TaskSummary kind="work_order" id={wo.id} actionLink={review?.href??(has('assign_technician')?'#assign-technician':reviewing?'#review-work':has('contractor_accept')?'#respond-order':has('submit_jobcard_request_closure')?'#complete-job':reminder?.code==='ready'?'#remind-contractor':undefined)} />
+<TaskSummary kind="work_order" id={wo.id} actionLink={actionLink} button={button} />
 
 {
   review && (
@@ -145,7 +159,7 @@ const errorMessage =
       <span>
         Status{' '}
         <strong>
-          {workStatus(wo.status)}
+          {wo.arrivalPending ? 'Awaiting arrival confirmation' : workStatus(wo.status)}
         </strong>
       </span>
     )
@@ -180,8 +194,10 @@ const errorMessage =
   !review && (
     <section class="engr-panel" aria-label="Work order progress">
       <h2>{['CLOSED', 'CANCELLED'].includes(wo.status) ? owner : `Next step · ${owner}`}</h2>
-       {wo.status === 'CONTRACTOR_REJECTED' && wo.requestId && actor.perms.includes('requests.view') &&
-        <a class="engr-btn engr-btn--secondary" href={`/requests/${wo.requestId}#replacement`}>{actor.perms.includes('workorder.create') ? 'Reassign contractor' : 'Review original request'}</a>}
+       {['CONTRACTOR_REJECTED','CANCELLED'].includes(wo.status) && wo.requestId && actor.perms.includes('requests.view') &&
+        <a class="engr-btn engr-btn--secondary" href={`/requests/${wo.requestId}`}>Review original request</a>}
+      {['CONTRACTOR_REJECTED','CANCELLED'].includes(wo.status) && wo.pmOccurrenceId && actor.perms.includes('pm.view') &&
+        <a class="engr-btn engr-btn--secondary" href={`/pm/occurrences/${wo.pmOccurrenceId}`}>Review maintenance visit</a>}
       <p>{has('assign_technician') ? 'Choose a technician below to send the assignment for acceptance.' : instruction}</p>
       {wo.status === 'CONTRACTOR_ACCEPTED' && wo.contractorPortalUserId === actor.userId &&
         !has('assign_technician') && <p>Ask an administrator for permission to assign technicians.</p>}
@@ -271,7 +287,7 @@ const errorMessage =
 {
   (has('start_work') || has('submit_jobcard_request_closure')) && (
     <div class="engr-panel">
-      <h2>On-site work</h2>
+      <h2 id="start-work">On-site work</h2>
       {has('start_work') && (
         <form method="post" action={`${api}/jobcard`} class="engr-actionbar">
           <input type="hidden" name="action" value="start" />
@@ -534,7 +550,7 @@ const errorMessage =
 {
   (has('technician_accept') || has('technician_reject')) && (
     <div class="engr-panel">
-      <h2>Your assignment</h2>
+      <h2 id="assignment-decision">Your assignment</h2>
       <div class="engr-actionbar">
         <form method="post" action={`${api}/technician-decision`}>
           <input type="hidden" name="decision" value="accept" />
@@ -562,7 +578,7 @@ const errorMessage =
 {
   has('submit_jsa_request_arrival') && (
     <div class="engr-panel">
-      <h2>Safety analysis and arrival</h2>
+      <h2 id="safety-arrival">Safety analysis and arrival</h2>
       {wo.arrivalPending ? (
         <p class="engr-notice">Arrival confirmation is pending with the location manager.</p>
       ) : (
@@ -593,7 +609,7 @@ const errorMessage =
 {
   has('confirm_arrival') && wo.arrivalPending && (
     <div class="engr-panel">
-      <h2>Confirm arrival</h2>
+      <h2 id="confirm-arrival">Confirm arrival</h2>
       <p class="engr-lead">The technician has requested arrival confirmation at this location.</p>
       <form method="post" action={`${api}/confirm-arrival`} class="engr-actionbar">
         <button type="submit" class="engr-btn engr-btn--primary">

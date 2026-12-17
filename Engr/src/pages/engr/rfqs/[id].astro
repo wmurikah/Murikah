@@ -88,7 +88,7 @@ const rfqId = rfq?.id ?? '';
       <p class="engr-empty">That RFQ was not found in your organisation.</p>
     ) : (
       <>
-        <TaskSummary kind="rfq" id={rfq.id} actionLink={isOpen?submittedQuotes.length?'#rfq-quotes':'#rfq-invites':isDraft&&canSubmit&&isMaker?'#submit-rfq':awaitingRelease&&canRelease&&canMakerRelease?'#release-rfq':undefined}/>
+        <TaskSummary kind="rfq" id={rfq.id} actionLink={isOpen?submittedQuotes.length?'#rfq-quotes':'#rfq-invites':isDraft&&canSubmit&&isMaker?'#submit-rfq':awaitingRelease&&canRelease&&canMakerRelease?'#release-rfq':rfq.status==='SENT_TO_PROCUREMENT' && canAward?'/procurement/approvals?focus='+rfq.id:undefined}/>
         <dl class="engr-detail">
           <dt>Status</dt>
           <dd>

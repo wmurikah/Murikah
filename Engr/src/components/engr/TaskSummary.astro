@@ -4,16 +4,18 @@ import { getDb } from '@engr/db';
 import { getEngrEnv } from '@engr/env';
 import { slaText } from '@engr/workflow/presentation';
 import { historyTime } from '@engr/workHistory';
-interface Props {
-  kind: Kind;
-  id: string;
-  item?: Task;
+type Summary = Pick<Task, 'status' | 'owner' | 'action' | 'due' | 'escalation'>;
+type Props = (
+  | { kind: Kind; id: string; item?: Summary }
+  | { item: Summary; kind?: never; id?: never }
+) & {
   actionLink?: string;
   button?: string;
-}
+};
 const { kind, id, item, actionLink, button } = Astro.props;
 const org = Astro.locals.engr!.orgId;
 async function load() {
+  if (!kind || !id) return null;
   const db = await getDb(getEngrEnv(), Astro.locals);
   return readTask(db, org, kind, id, await loadPolicy(db, org));
 }
@@ -62,11 +64,16 @@ const date = task?.due ? historyTime(task.due) : null;
         <span class="engr-card__label">Escalation owner</span>
         {task.escalation}
       </div>
-      {actionLink && (
-        <a class="engr-btn engr-btn--secondary" href={actionLink}>
-          {button ?? 'Review next action'}
-        </a>
-      )}
+      <div>
+        <span class="engr-card__label">Available action</span>
+        {actionLink ? (
+          <a class="engr-btn engr-btn--secondary" href={actionLink}>
+            {button ?? 'Review next action'}
+          </a>
+        ) : (
+          <span>Follow up with {task.owner}</span>
+        )}
+      </div>
     </section>
   )
 }

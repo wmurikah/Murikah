@@ -5,6 +5,8 @@ export const prerender = false;
  * Bill approvals: engineering manager then financial controller. A legacy
  * level 2 queue is retained until in-flight rows have drained.
  */
+import { queueTasks, type Task } from '@engr/workflow/monitor';
+import TaskSummary from '@/components/engr/TaskSummary.astro';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
@@ -43,6 +45,10 @@ const sections = [
   canEngineering && l2.length > 0 ? section('Legacy engineering approval', l2) : null,
   canFinance ? section('Finance approval', l3) : null,
 ].filter((s): s is { title: string; rows: BillListRow[] } => s !== null);
+const records = sections.flatMap(section => section.rows.map(r => ({ kind: 'bill' as const, id: r.id })));
+const summaries = records.length
+  ? await queueTasks(await getDb(getEngrEnv(), Astro.locals), engr.orgId, records)
+  : new Map<string, Task>();
 ---
 
 <EngrLayout title="Bill approvals">
@@ -68,13 +74,14 @@ const sections = [
               <p class="engr-empty">Nothing awaiting {s.title.toLowerCase()}.</p>
             ) : (
               <div class="engr-tablewrap" style="margin-top:0.5rem">
-                <table data-register class="engr-table" aria-label={`${s.title} bills`}>
+                <table data-register data-compact class="engr-table" aria-label={`${s.title} bills`}>
                   <thead>
                     <tr>
                       <th scope="col">Bill</th>
                       <th scope="col">Contractor</th>
                       <th scope="col">Period</th>
                       <th scope="col">Total</th>
+                      <th data-no-filter scope="col">Approval step</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -86,6 +93,13 @@ const sections = [
                         <td>{r.contractorName}</td>
                         <td>{r.periodLabel ?? 'Not set'}</td>
                         <td>{formatMoneyMinor(r.totalMinor, r.currency)}</td>
+                        <td class="engr-wrap">
+                          {summaries.has('bill:' + r.id) && <details>
+                            <summary>Review step</summary>
+                            <TaskSummary kind="bill" id={r.id} item={summaries.get('bill:' + r.id)}
+                              actionLink={`/bills/${r.id}`} button="Open for review" />
+                          </details>}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
