@@ -7,7 +7,8 @@
 import type { Client } from '@libsql/client/web';
 import { actorDataScope } from '../auth/dataScope.ts';
 import { recordMovement } from './adminAssets.ts';
-import type { SqlExecutor } from '../notify';
+import {enqueue,type SqlExecutor} from '../notify.ts';
+import {usersWithPermission} from './approvers.ts';
 
 export type TransferStatus =
   | 'REQUESTED' | 'APPROVED' | 'DISPATCHED'
@@ -34,6 +35,7 @@ export interface TransferRow {
   fromStation: string;
   toStationId: string;
   toStation: string;
+  fromManager:string|null; toManager:string|null;
   fromManagerId: string | null;
   toManagerId: string | null;
   reason: string;
@@ -79,6 +81,8 @@ const canSee = (actor: TransferActor) =>
 const LIST_SELECT = `SELECT tr.*,
          a.tag AS asset_tag, a.name AS asset_name, a.serial_no AS asset_serial,
          fs.name AS from_station, ts.name AS to_station,
+         (SELECT full_name FROM users WHERE org_id=tr.org_id AND id=fs.station_manager_id AND deleted_at IS NULL AND status='ACTIVE') AS from_manager,
+         (SELECT full_name FROM users WHERE org_id=tr.org_id AND id=ts.station_manager_id AND deleted_at IS NULL AND status='ACTIVE') AS to_manager,
          fs.station_manager_id AS from_manager_id, ts.station_manager_id AS to_manager_id,
          COALESCE(u.full_name,'Former user') AS requested_name
     FROM asset_transfers tr
@@ -101,6 +105,7 @@ function mapTransfer(r: Record<string, unknown>): TransferRow {
     fromStation: String(r.from_station),
     toStationId: String(r.to_station_id),
     toStation: String(r.to_station),
+    fromManager:optional(r.from_manager),toManager:optional(r.to_manager),
     fromManagerId: optional(r.from_manager_id),
     toManagerId: optional(r.to_manager_id),
     reason: String(r.reason),
@@ -185,7 +190,7 @@ async function hasOpenWork(db: SqlExecutor, orgId: string, assetId: string): Pro
        + (SELECT COUNT(*) FROM work_orders wo
           LEFT JOIN service_requests sr ON sr.id = wo.request_id AND sr.org_id = wo.org_id
          WHERE wo.org_id = ? AND (wo.asset_id = ? OR sr.asset_id = ?)
-           AND wo.deleted_at IS NULL AND wo.status NOT IN ('CLOSED','CANCELLED')) AS n`,
+           AND wo.deleted_at IS NULL AND wo.status NOT IN ('CLOSED','CANCELLED','CONTRACTOR_REJECTED')) AS n`,
     args: [orgId, assetId, orgId, assetId, assetId],
   });
   return Number(result.rows[0]?.n ?? 0) > 0;
@@ -345,7 +350,7 @@ export async function transitionTransfer(
     });
     if (changed.rowsAffected !== 1) {
       await tx.rollback();
-      return { ok: false, code: 'conflict', message: 'Transfer changed. Refresh and try again.' };
+      return { ok: false, code: 'conflict', message: 'The transfer has moved to another stage. Check its current status and responsible manager.' };
     }
     let schedulesPaused = 0;
     if (action === 'receive') {
@@ -378,10 +383,19 @@ export async function transitionTransfer(
       // require review and protects existing maintenance history.
       const paused = await tx.execute({
         sql: `UPDATE pm_schedules SET status = 'PAUSED', updated_at = ?
-               WHERE org_id = ? AND asset_id = ? AND status = 'ACTIVE'`,
+               WHERE org_id = ? AND asset_id = ? AND status = 'ACTIVE' RETURNING id,created_by`,
         args: [now, actor.orgId, tr.assetId],
       });
-      schedulesPaused = paused.rowsAffected;
+      schedulesPaused = paused.rows.length;
+      if (schedulesPaused) {
+        const editors=await usersWithPermission(tx,actor.orgId,'pm.edit');
+        const viewers=new Set(await usersWithPermission(tx,actor.orgId,'pm.view'));
+        for (const schedule of paused.rows) for(const userId of editors.filter(id=>viewers.has(id))){
+          await enqueue(tx,actor.orgId,{recipientType:'user',recipientId:userId,templateKey:'pm.transfer_review',
+           subject:'Review maintenance after asset transfer',body:'Confirm the receiving location, contractor and next due date. A different manager from the schedule creator must activate it.',
+           entityType:'pm_schedule',entityId:String(schedule.id)});
+        }
+      }
     }
     await audit(tx, actor, id, 'assets.transfer.' + action, {
       assetId: tr.assetId, fromStationId: tr.fromStationId,

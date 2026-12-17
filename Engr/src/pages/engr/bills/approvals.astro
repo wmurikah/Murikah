@@ -26,10 +26,10 @@ const focus = Astro.url.searchParams.get('focus');
 if (allowed) {
   const db = await getDb(getEngrEnv(), Astro.locals);
   if (canEngineering) {
-    l1 = await listPendingBills(db, engr.orgId, 1);
-    l2 = await listPendingBills(db, engr.orgId, 2);
+    l1 = await listPendingBills(db, engr.orgId, 1, engr.userId);
+    l2 = await listPendingBills(db, engr.orgId, 2, engr.userId);
   }
-  if (canFinance) l3 = await listPendingBills(db, engr.orgId, 3);
+  if (canFinance) l3 = await listPendingBills(db, engr.orgId, 3, engr.userId);
   if (focus) {
     l1 = l1.filter(row => row.id === focus);
     l2 = l2.filter(row => row.id === focus);

@@ -1,4 +1,6 @@
 ---
+import HistoryTime from '@/components/engr/HistoryTime.astro';
+import {label} from '@engr/workflow/presentation';
 export const prerender = false;
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getDb } from '@engr/db';
@@ -147,7 +149,7 @@ const clearUrl = `/reports?${new URLSearchParams({ report: selected?.id ?? '', f
                   reduced.delete('filter.' + key);
                   return (
                     <a href={`/reports?${reduced}`}>
-                      {selected.columns.find((c) => c.key === key)?.label} · {values.join(', ')} ×
+                      {selected.columns.find((c) => c.key === key)?.label} · {(key==='status'?values.map(label):values).join(', ')} ×
                     </a>
                   );
                 })}
@@ -196,8 +198,8 @@ const clearUrl = `/reports?${new URLSearchParams({ report: selected?.id ?? '', f
                   <tbody>
                     {rows.map((row) => (
                       <tr>
-                        {row.map((value) => (
-                          <td data-filter-value={String(value).trim() || 'Not set'}>{value}</td>
+                        {row.map((value,column) => (
+                          <td data-filter-value={String(value).trim() || 'Not set'}>{selected.columns[column].key==='status'?label(String(value)) : selected.columns[column].key.endsWith('_at') && value ? <HistoryTime at={String(value)}/> : value}</td>
                         ))}
                       </tr>
                     ))}

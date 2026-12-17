@@ -105,7 +105,7 @@ async function billSubmitter(
   const res = await db.execute({
     sql: `SELECT actor_user_id FROM audit_logs
            WHERE org_id = ? AND entity_type = 'bill' AND entity_id = ? AND action = 'bill.submit'
-        ORDER BY created_at DESC LIMIT 1`,
+        ORDER BY created_at DESC,rowid DESC LIMIT 1`,
     args: [orgId, billId],
   });
   const row = res.rows[0];
@@ -334,6 +334,16 @@ export async function submitBill(
   }
 }
 
+export async function billEligibility(db:SqlExecutor,orgId:string,billId:string,userId:string){
+  const submitter = await billSubmitter(db, orgId, billId);
+  const priors = await priorBillApprovers(db, orgId, billId);
+  return checkApprover({
+    actorId: userId,
+    submitterId: submitter,
+    priorApproverIds: priors,
+  });
+}
+
 export async function decideBill(
   db: Client,
   ctx: { orgId: string; userId: string },
@@ -350,13 +360,7 @@ export async function decideBill(
     return { ok: false, code: 'conflict', message: 'This bill is not awaiting that level.' };
   }
 
-  const submitter = await billSubmitter(db, orgId, billId);
-  const priors = await priorBillApprovers(db, orgId, billId);
-  const sod = checkApprover({
-    actorId: ctx.userId,
-    submitterId: submitter,
-    priorApproverIds: priors,
-  });
+  const sod = await billEligibility(db,orgId,billId,ctx.userId);
   if (!sod.ok)
     return { ok: false, code: 'forbidden', message: sod.reason ?? 'Segregation of duties.' };
 

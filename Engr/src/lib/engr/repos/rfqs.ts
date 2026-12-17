@@ -98,6 +98,16 @@ export async function createRfqWithInvitations(
     const rfqId = newId();
     const tx = await db.transaction('write');
     try {
+      const available=await tx.execute({sql:`SELECT 1 FROM service_requests sr
+       WHERE sr.org_id=? AND sr.id=? AND sr.deleted_at IS NULL AND sr.status='ACCEPTED'
+         AND NOT EXISTS (SELECT 1 FROM work_orders w WHERE w.org_id=sr.org_id AND w.request_id=sr.id
+           AND w.deleted_at IS NULL AND w.status NOT IN ('CANCELLED','CONTRACTOR_REJECTED'))
+         AND NOT EXISTS (SELECT 1 FROM rfqs q WHERE q.org_id=sr.org_id AND q.request_id=sr.id
+           AND q.status IN ('OPEN','SENT_TO_PROCUREMENT'))`,args:[orgId,input.requestId]});
+      if(!available.rows.length){
+        await tx.rollback();
+        return {ok:false, code:'conflict',message:'Review the current work order or RFQ before preparing another assignment.'};
+      }
       await tx.execute({
         sql: `INSERT INTO rfqs
                 (id, org_id, rfq_no, request_id, created_by, due_date, approval_threshold_minor,
@@ -266,6 +276,7 @@ export async function releaseRfq(
 // ---- reads ------------------------------------------------------------------
 
 export interface RfqListRow {
+  submittedAt:string|null; releasedAt:string|null;
   id: string;
   rfqNo: string;
   status: string;
@@ -279,11 +290,11 @@ export interface RfqListRow {
 
 export async function listRfqsForEngineer(db: Client, orgId: string): Promise<RfqListRow[]> {
   const res = await db.execute({
-    sql: `SELECT rq.id, rq.rfq_no, rq.status, rq.due_date, rq.created_at,
+    sql: `SELECT rq.id, rq.rfq_no, rq.status, rq.due_date, rq.created_at,rq.submitted_at,rq.released_at,
                  sr.request_no, s.name AS station_name,
-                 (SELECT COUNT(*) FROM rfq_invitations i WHERE i.rfq_id = rq.id) AS invited,
+                 (SELECT COUNT(*) FROM rfq_invitations i WHERE i.rfq_id = rq.id AND i.org_id=rq.org_id) AS invited,
                  (SELECT COUNT(*) FROM quotes q
-                   WHERE q.rfq_id = rq.id AND q.status IN ('SUBMITTED','SELECTED')) AS quoted
+                   WHERE q.rfq_id = rq.id AND q.org_id=rq.org_id AND q.status IN ('SUBMITTED','SELECTED')) AS quoted
             FROM rfqs rq
             JOIN service_requests sr ON sr.id = rq.request_id
             JOIN stations s ON s.id = sr.station_id
@@ -298,6 +309,7 @@ export async function listRfqsForEngineer(db: Client, orgId: string): Promise<Rf
     dueDate: row.due_date == null ? null : String(row.due_date),
     requestNo: String(row.request_no),
     stationName: String(row.station_name),
+    submittedAt:row.submitted_at==null?null:String(row.submitted_at),releasedAt:row.released_at==null?null:String(row.released_at),
     invited: Number(row.invited ?? 0),
     quoted: Number(row.quoted ?? 0),
     createdAt: String(row.created_at),
@@ -322,7 +334,7 @@ export async function listRfqsForContractor(
   contractorId: string,
 ): Promise<ContractorRfqRow[]> {
   const res = await db.execute({
-    sql: `SELECT rq.id, rq.rfq_no, rq.status, rq.due_date, rq.created_at,
+    sql: `SELECT rq.id, rq.rfq_no, rq.status, rq.due_date, rq.created_at,rq.submitted_at,rq.released_at,
                  sr.request_no, s.name AS station_name,
                  i.status AS invitation_status,
                  (SELECT COUNT(*) FROM quotes q WHERE q.rfq_id = rq.id AND q.contractor_id = ?) AS mine

@@ -1,7 +1,10 @@
 ---
+import {label,failure} from '@engr/workflow/presentation';
 export const prerender = false;
 
 /** View a PM schedule; editing requires pm.edit and a paused schedule. */
+import { scheduleMayActivate } from '@engr/workflow/makerChecker';
+import TaskSummary from '@/components/engr/TaskSummary.astro';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import PmScheduleForm from '@/components/engr/PmScheduleForm.astro';
 import { getEngrEnv } from '@engr/env';
@@ -70,10 +73,20 @@ if (allowed && !schedule) Astro.response.status = 404;
     <a href="/pm" class="engr-btn engr-btn--secondary">Back</a>
   </div>
 
+  {schedule && <TaskSummary kind="pm_schedule" id={schedule.id} actionLink="#schedule-review" button="Review schedule"/>}
+  {schedule && schedule.status!=='ARCHIVED' && <section class="engr-panel" id="schedule-review">
+    <h2>{schedule.status==='PAUSED' ? schedule.problem ? 'Review maintenance setup' : 'Awaiting independent activation' : 'Active schedule'}</h2>
+    {schedule.problem && <p>{schedule.problem} {schedule.status==='ACTIVE'?'Pause before editing.':''} {!canEdit && 'Ask an engineering manager to correct this schedule.'}</p>}
+    {schedule.status==='PAUSED' && <p>{!scheduleMayActivate(engr.userId,schedule.createdBy)?'You created this schedule. Another authorised manager must activate it.':'An independent engineering manager must review and activate this schedule.'}</p>}
+    {can(Astro.locals,'pm.activate') && (schedule.status==='ACTIVE'||(!schedule.problem && scheduleMayActivate(engr.userId,schedule.createdBy))) &&
+     <form method="post" action={`/api/pm/schedules/${schedule.id}`}>
+     <button class="engr-btn engr-btn--primary" name="action" value={schedule.status==='ACTIVE'?'pause':'resume'}>{schedule.status==='ACTIVE'?'Pause to edit':'Activate schedule'}</button>
+     </form>}
+  </section>}
   {
     errorCode && (
       <p class="engr-error" role="alert">
-        The schedule could not be saved. Check the details and try again.
+        {failure(errorCode,'Check the active location, asset, contractor and due date. A different manager must activate this schedule.')}
       </p>
     )
   }
@@ -109,10 +122,10 @@ if (allowed && !schedule) Astro.response.status = 404;
       <dl class="engr-detail">
         <dt>Status</dt>
         <dd>
-          <span class="engr-pill">{schedule.status}</span>
+          <span class="engr-pill">{label(schedule.status)}</span>
         </dd>
         <dt>Frequency</dt>
-        <dd>{schedule.frequency}</dd>
+        <dd>{label(schedule.frequency)}</dd>
         <dt>Location</dt>
         <dd>{schedule.stationName ?? 'Any'}</dd>
         <dt>Contractor</dt>

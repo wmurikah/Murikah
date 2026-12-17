@@ -1,3 +1,4 @@
+import { causeCode } from '@engr/workflow/presentation';
 export const prerender = false;
 
 /** Attach an approved cost to a draft bill, with the one-bill guard. Gate: bill.create, plus ownership in the ladder. */
@@ -42,5 +43,5 @@ export const POST: APIRoute = async ({ request, locals, params }) => {
           : 422;
   return wantsJson(request)
     ? jsonResponse({ ok: false, error: result.code, message: result.message }, status)
-    : redirectResponse(request, back, `error=${result.code}`);
+    : redirectResponse(request, back, `error=${causeCode(result)}`);
 };

@@ -12,6 +12,7 @@ export type Priority = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 export const PRIORITIES: Priority[] = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 
 export interface QueueRow {
+  engineer: string|null;
   id: string;
   requestNo: string;
   stationName: string;
@@ -147,6 +148,7 @@ export async function listQueue(
   const res = await db.execute({
     sql: `SELECT sr.id AS id, sr.request_no AS request_no, sr.issue AS issue,
                  sr.priority AS priority, sr.status AS status, sr.created_at AS created_at,
+                 (SELECT full_name FROM users WHERE id=sr.assigned_engineer_id AND org_id=sr.org_id AND deleted_at IS NULL AND status='ACTIVE') AS engineer,
                  s.name AS station_name
             FROM service_requests sr
             JOIN stations s ON s.id = sr.station_id AND s.org_id = sr.org_id
@@ -162,6 +164,7 @@ export async function listQueue(
     id: String(row.id),
     requestNo: String(row.request_no),
     stationName: String(row.station_name),
+    engineer:row.engineer==null?null:String(row.engineer),
     issue: String(row.issue),
     priority: String(row.priority),
     status: String(row.status),

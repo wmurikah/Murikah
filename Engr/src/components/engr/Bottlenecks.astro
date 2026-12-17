@@ -1,0 +1,82 @@
+---
+import { loadTasks, loadPolicy, modules, kinds } from '@engr/workflow/monitor';
+import { historyTime } from '@engr/workHistory';
+import { relativeAge } from '@engr/format';
+import { slaText } from '@engr/workflow/presentation';
+import { getDb } from '@engr/db';
+import { getEngrEnv } from '@engr/env';
+const actor = Astro.locals.engr!;
+const db = await getDb(getEngrEnv(), Astro.locals);
+const can = (permission: string) => actor.perms.includes(permission);
+const allowed = kinds.filter((kind) => can(modules[kind][1]));
+const tasks = await loadTasks(db, actor.orgId, allowed, await loadPolicy(db, actor.orgId));
+const now = Date.now();
+const overdue = tasks.filter((t) => t.due && Date.parse(t.due) < now);
+const filter = Astro.url.searchParams.get('delays');
+const rows =
+  filter === 'overdue' ? overdue : filter === 'unset' ? tasks.filter((t) => !t.due) : tasks;
+---
+
+<section class="engr-panel" id="bottlenecks">
+  <h2>Operational bottlenecks</h2>
+  <p>
+    Active steps across your departments, ordered by deadline. Age runs from the latest stage
+    update.
+  </p>
+  <nav aria-label="Monitor workflow" class="engr-actionbar">
+    <a href="/#bottlenecks">All open steps ({tasks.length})</a>
+    <a href="/?delays=overdue#bottlenecks">Overdue ({overdue.length})</a>
+    <a href="/?delays=unset#bottlenecks">No target ({tasks.filter((t) => !t.due).length})</a>
+    {
+      can('slas.manage') && can('slas.view') && (
+        <a href="/admin/slas#workflow-alerts">Set reminder rules</a>
+      )
+    }
+  </nav>
+  {
+    rows.length === 0 ? (
+      <p class="engr-empty">No matching steps.</p>
+    ) : (
+      <div class="engr-tablewrap engr-monitor">
+        <table data-register class="engr-table" aria-label="Operational bottlenecks">
+          <thead>
+            <tr>
+              <>
+                <th>Record</th>
+                <th>SLA status</th>
+                <th>Module</th>
+                <th>Status</th>
+                <th>Responsible party</th>
+                <th>Next action</th>
+                <th>Age</th>
+                <th>Deadline</th>
+                <th>Escalation owner</th>
+              </>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((t) => (
+              <tr>
+                <td>
+                  <a class="engr-record-link" href={t.href}>
+                    {t.ref}
+                  </a>
+                </td>
+                <td class:list={[{ 'engr-late': t.due && Date.parse(t.due) < now }]}>
+                  {slaText(t.due, now)}
+                </td>
+                <td>{modules[t.kind][0]}</td>
+                <td>{t.status}</td>
+                <td>{t.owner}</td>
+                <td class="engr-wrap">{t.action}</td>
+                <td title={historyTime(t.since)?.local}>{relativeAge(t.since)}</td>
+                <td>{t.due ? historyTime(t.due)?.local : 'No deadline set'}</td>
+                <td>{t.escalation}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )
+  }
+</section>

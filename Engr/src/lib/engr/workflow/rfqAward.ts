@@ -233,14 +233,19 @@ async function createWorkOrderFromQuote(
         args: [now, actor.orgId, rfq.id, quote.id],
       });
 
-      // The linked request moves to ASSIGNED, the same value the predefined-rate
-      // path sets. Guarded on ACCEPTED; if it has already moved the award still
-      // stands, the RFQ guard above is the authoritative single-award lock.
-      await tx.execute({
-        sql: `UPDATE service_requests SET status = 'ASSIGNED', updated_at = ?
-               WHERE id = ? AND org_id = ? AND status = 'ACCEPTED'`,
-        args: [now, rfq.requestId, actor.orgId],
+      // Reserve the request as well as the RFQ. Competing quotes or a
+      // replacement draft must never commission the same request twice.
+      const reserved = await tx.execute({
+        sql: `UPDATE service_requests AS sr SET status='ASSIGNED',updated_at=?
+              WHERE sr.id=? AND sr.org_id=? AND sr.deleted_at IS NULL AND sr.status='ACCEPTED'
+              AND NOT EXISTS(SELECT 1 FROM work_orders w WHERE w.org_id=sr.org_id AND w.request_id=sr.id
+                AND w.deleted_at IS NULL AND w.status NOT IN ('CONTRACTOR_REJECTED','CANCELLED'))`,
+        args:[now,rfq.requestId,actor.orgId],
       });
+      if(!reserved.rowsAffected){
+        await tx.rollback();
+        return {ok:false,code:'conflict',message:'This request is no longer available for a new work order.'};
+      }
 
       // Create the work order already accepted by the contractor.
       await tx.execute({

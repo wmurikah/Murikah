@@ -25,6 +25,24 @@
  */
 export const ALLOW_L3_APPROVER_TO_RECORD_PAYMENT = true;
 
+// SQL counterparts for scoped registers. Actor IDs stay bound parameters.
+export const payableBill = `b.status='APPROVED_READY_FOR_PAYMENT' AND b.total_minor >
+  (SELECT COALESCE(SUM(p.amount_minor),0) FROM payments p WHERE p.org_id=b.org_id AND p.bill_id=b.id AND p.status<>'REVERSED')`;
+export const payerSql = `(${Number(ALLOW_L3_APPROVER_TO_RECORD_PAYMENT)}=1 OR NOT EXISTS
+ (SELECT 1 FROM bill_approvals a WHERE a.org_id=b.org_id AND a.bill_id=b.id AND a.level=3 AND a.decision='APPROVED' AND a.approver_id=?))`;
+
+export function independentSql(kind:'cost'|'bill'){
+ const t=kind==='cost'?'wc':'b';
+ const entity=kind==='cost'?'work_cost':'bill';
+ return `${t}.current_level=CASE ${t}.status
+   WHEN 'PENDING_L1' THEN 1 WHEN 'PENDING_L1_ENG' THEN 1
+   WHEN 'PENDING_L2' THEN 2 WHEN 'PENDING_L2_ENG_MGR' THEN 2 WHEN 'PENDING_L3_FC' THEN 3 END
+ AND (SELECT actor_user_id FROM audit_logs a WHERE a.org_id=${t}.org_id AND a.entity_id=${t}.id
+   AND a.entity_type='${entity}' AND a.action='${kind}.submit' ORDER BY a.created_at DESC,a.rowid DESC LIMIT 1) IS NOT ?
+ AND NOT EXISTS (SELECT 1 FROM ${kind}_approvals prior WHERE prior.org_id=${t}.org_id
+   AND prior.${kind}_id=${t}.id AND prior.decision='APPROVED' AND prior.approver_id=?)`;
+}
+
 export interface ApproverCheck {
   actorId: string;
   submitterId: string | null;

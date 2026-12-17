@@ -1,4 +1,5 @@
 ---
+import {label,failure} from '@engr/workflow/presentation';
 export const prerender = false;
 
 /** Contractor costs: raise a cost for a closed work order, and track statuses. Gate: cost.view; raise gates on cost.create. */
@@ -46,7 +47,7 @@ if (allowed) {
   {
     errorCode && (
       <p class="engr-error" role="alert">
-        That cost could not be raised. Refresh and try again.
+        {failure(errorCode,'Choose a closed order with no active cost. Look in the existing cost register before retrying.')}
       </p>
     )
   }
@@ -106,7 +107,7 @@ if (allowed) {
                     </td>
                     <td>{formatMoneyMinor(r.totalMinor, r.currency)}</td>
                     <td>
-                      <span class="engr-status">{r.status}</span>
+                      <span class="engr-status">{label(r.status)}</span>
                     </td>
                   </tr>
                 ))}

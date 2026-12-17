@@ -6,9 +6,11 @@
  * transition is genuinely allowed. Each panel posts to its endpoint and the
  * screen re-renders with the new state.
  */
-import { assignmentDeadline, nextStep, technicianLabel, workStatus } from '@engr/workOrderGuidance';
+import { nextStep, technicianLabel, workStatus } from '@engr/workOrderGuidance';
 import { historyTime } from '@engr/workHistory';
 import { mayRemind, reminderState } from '@engr/workflow/assignmentReminder';
+import {label} from '@engr/workflow/presentation';
+import TaskSummary from './TaskSummary.astro';
 import WorkOrderTimeline from './WorkOrderTimeline.astro';
 import type { WorkOrderDetail } from '@engr/repos/workOrders';
 import type { WoAction } from '@engr/workflow/workOrderState';
@@ -52,7 +54,7 @@ const api = `/api/workorders/${wo.id}`;
 const actor = Astro.locals.engr!;
 const review = assignmentReview(actor, wo.draft);
 const [owner, instruction] = nextStep(wo);
-const deadline = assignmentDeadline(wo);
+
 const reminder = wo.status === 'CONTRACTOR_ACCEPTED' && mayRemind(actor)
   ? await reminderState(await getDb(getEngrEnv(), Astro.locals), actor, wo.id)
   : null;
@@ -108,6 +110,7 @@ const errorMessage =
   )
 }
 {wo.breakdown && <p>{wo.breakdown}</p>}
+<TaskSummary kind="work_order" id={wo.id} actionLink={review?.href??(has('assign_technician')?'#assign-technician':reviewing?'#review-work':has('contractor_accept')?'#respond-order':has('submit_jobcard_request_closure')?'#complete-job':reminder?.code==='ready'?'#remind-contractor':undefined)} />
 
 {
   review && (
@@ -177,17 +180,14 @@ const errorMessage =
   !review && (
     <section class="engr-panel" aria-label="Work order progress">
       <h2>{['CLOSED', 'CANCELLED'].includes(wo.status) ? owner : `Next step · ${owner}`}</h2>
+       {wo.status === 'CONTRACTOR_REJECTED' && wo.requestId && actor.perms.includes('requests.view') &&
+        <a class="engr-btn engr-btn--secondary" href={`/requests/${wo.requestId}#replacement`}>{actor.perms.includes('workorder.create') ? 'Reassign contractor' : 'Review original request'}</a>}
       <p>{has('assign_technician') ? 'Choose a technician below to send the assignment for acceptance.' : instruction}</p>
-      {wo.status === 'CONTRACTOR_ACCEPTED' && (
-        <p class:list={[{ overdue: deadline?.overdue }]}>
-          {deadline?.text ?? (wo.contractorAcceptedAt ? 'No assignment target set.' : 'Assignment deadline unavailable.')}
-        </p>
-      )}
       {wo.status === 'CONTRACTOR_ACCEPTED' && wo.contractorPortalUserId === actor.userId &&
         !has('assign_technician') && <p>Ask an administrator for permission to assign technicians.</p>}
       {reminderResult === 'conflict' && <p role="alert">This order changed. Check the current assignment before sending a reminder.</p>}
       {reminder?.code === 'ready' && (
-        <form class="engr-actionbar" method="post" action={`${api}/assignment-reminder`}>
+        <form id="remind-contractor" class="engr-actionbar" method="post" action={`${api}/assignment-reminder`}>
           <input type="hidden" name="contractor_id" value={reminder.recipient} />
           <button class="engr-btn engr-btn--secondary" type="submit">Remind {reminder.name} to assign a technician</button>
         </form>
@@ -252,7 +252,7 @@ const errorMessage =
       )}
       {arrival && (
         <span>
-          Arrival <strong>{arrival.confirmationStatus}</strong>
+          Arrival <strong>{label(arrival.confirmationStatus)}</strong>
         </span>
       )}
     </p>
@@ -262,7 +262,7 @@ const errorMessage =
 {
   has('contractor_accept') && has('contractor_reject') && (
     <div class="engr-panel">
-      <h2>Contractor decision</h2>
+      <h2 id="respond-order">Contractor decision</h2>
       <ContractorDecision id={wo.id} woNo={wo.woNo} />
     </div>
   )

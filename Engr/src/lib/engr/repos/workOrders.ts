@@ -17,6 +17,7 @@ function isUniqueViolation(err: unknown): boolean {
 }
 
 export interface CreateWorkOrderInput {
+  replacesId?: string;
   requestId: string;
   contractorId: string;
   slaId: string | null;
@@ -109,18 +110,29 @@ export async function createWorkOrderFromRequest(
     const id = newId();
     const tx = await db.transaction('write');
     try {
-      const existing = await tx.execute({
-        sql: `SELECT 1 FROM work_orders
-               WHERE request_id = ? AND org_id = ? AND deleted_at IS NULL LIMIT 1`,
-        args: [input.requestId, orgId],
-      });
-      if (existing.rows.length) {
+      // A replacement is a new draft. The request and prior order stay linked
+      // through request_id and the workorder.create audit event records the exact predecessor.
+      const current = (await tx.execute({
+        sql: `SELECT sr.status, (SELECT id FROM work_orders wo WHERE wo.org_id=sr.org_id
+                AND wo.request_id=sr.id AND wo.deleted_at IS NULL AND wo.status='CONTRACTOR_REJECTED'
+                ORDER BY wo.created_at DESC,wo.rowid DESC LIMIT 1) AS rejected
+              FROM service_requests sr WHERE sr.id=? AND sr.org_id=? AND sr.deleted_at IS NULL
+              AND NOT EXISTS (SELECT 1 FROM work_orders wo WHERE wo.request_id=sr.id AND wo.org_id=sr.org_id
+                AND wo.deleted_at IS NULL AND wo.status NOT IN ('CONTRACTOR_REJECTED','CANCELLED'))
+              AND NOT EXISTS (SELECT 1 FROM rfqs rq WHERE rq.org_id=sr.org_id AND rq.request_id=sr.id
+                AND rq.status IN ('OPEN','SENT_TO_PROCUREMENT'))`,
+        args: [input.requestId,orgId],
+      })).rows[0];
+      if (current?.status !== 'ACCEPTED' || (current.rejected ?? '') !== (input.replacesId ?? '')) {
         await tx.rollback();
-        return {
-          ok: false,
-          code: 'conflict',
-          message: 'A work order already exists for this request.',
-        };
+        return { ok:false, code:'conflict', message:'Review the current work order or RFQ before preparing another assignment.' };
+      }
+      if (input.replacesId && (await tx.execute({
+        sql:'SELECT 1 FROM work_orders WHERE org_id=? AND id=? AND contractor_id=?',
+        args:[orgId,input.replacesId,input.contractorId],
+      })).rows.length) {
+        await tx.rollback();
+        return {ok:false,code:'invalid',message:'Choose a different contractor for the replacement.'};
       }
 
       await tx.execute({
@@ -146,7 +158,7 @@ export async function createWorkOrderFromRequest(
         sql: `INSERT INTO audit_logs
                 (org_id, actor_user_id, action, entity_type, entity_id, after_json)
               VALUES (?, ?, 'workorder.create', 'work_order', ?, ?)`,
-        args: [orgId, ctx.userId, id, JSON.stringify({ wo_no: woNo, status: 'CREATED' })],
+        args: [orgId, ctx.userId, id, JSON.stringify({ wo_no: woNo, status: 'CREATED', replaces: input.replacesId })],
       });
 
       await tx.commit();

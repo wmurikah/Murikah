@@ -35,6 +35,7 @@ test('physical custody changes only at independent receipt, with full audit and 
       `INSERT INTO stations (id,org_id,code,name,station_manager_id) VALUES ('s1','o','OLD1','Station One','sender')`,
       `INSERT INTO stations (id,org_id,code,name,station_manager_id) VALUES ('s2','o','OLD2','Station Two','receiver')`,
     ], 'write');
+    await db.execute("INSERT INTO user_roles(user_id,role_id) SELECT 'checker',id FROM roles WHERE code='ENGINEERING_MANAGER'");
     const input = { tag: 'P-100', name: 'Pump', stationId: 's1', categoryId: null, manufacturer: null,
       model: null, serialNo: 'SN-123', installDate: null, status: 'IN_SERVICE' };
     const added = await createAsset(db, {orgId:'o',userId:'checker'}, input);
@@ -76,6 +77,8 @@ test('physical custody changes only at independent receipt, with full audit and 
     assert.equal(await oldStation(), 's2');
     const pm = await db.execute(`SELECT status FROM pm_schedules WHERE id = 'pm1'`);
     assert.equal(String(pm.rows[0].status), 'PAUSED', 'active asset-specific PM must be reviewed');
+    const review = await db.execute("SELECT recipient_user_id FROM notifications WHERE template_key='pm.transfer_review' AND entity_id='pm1' AND channel='IN_APP'");
+    assert.deepEqual(review.rows.map(row=>row.recipient_user_id),['checker']);
     const history = await listAssetMovements(db,'o',assetId);
     assert.equal(history.length, 2);
     assert.equal(history[0].transferId, requested.id);

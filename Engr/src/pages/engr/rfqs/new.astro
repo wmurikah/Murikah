@@ -1,4 +1,5 @@
 ---
+import {label} from '@engr/workflow/presentation';
 export const prerender = false;
 
 /**
@@ -60,7 +61,7 @@ if (allowed && requestId && !detail) Astro.response.status = 404;
   {
     errorCode && (
       <p class="engr-error" role="alert">
-        That RFQ could not be raised. Check the details and try again.
+        {errorCode==='conflict'?'Open the accepted request and check for an existing work order or RFQ before creating another.':'Choose an eligible contractor and check the due date and approval threshold.'}
       </p>
     )
   }
@@ -74,7 +75,7 @@ if (allowed && requestId && !detail) Astro.response.status = 404;
       <p class="engr-empty">Open an accepted request to raise an RFQ for it.</p>
     ) : status !== 'ACCEPTED' ? (
       <p class="engr-notice">
-        An RFQ can only be raised from an accepted request. This request is {status}.
+        An RFQ can only be raised from an accepted request. This request is {label(status)}.
       </p>
     ) : contractors.length === 0 ? (
       <EmptyState

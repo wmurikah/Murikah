@@ -2,6 +2,8 @@
 export const prerender = false;
 
 import { eligibleApprover } from '@engr/repos/procurement';
+import TaskSummary from '@/components/engr/TaskSummary.astro';
+import {loadTasks,loadPolicy,type Task} from '@engr/workflow/monitor';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
@@ -18,8 +20,10 @@ const done = Astro.url.searchParams.get('done');
 
 let rows: PendingProcurementRow[] = [];
 const focus = Astro.url.searchParams.get('focus');
+const summaries=new Map<string,Task>();
 if (allowed) {
   const db = await getDb(getEngrEnv(), Astro.locals);
+  for(const t of await loadTasks(db,engr.orgId,['rfq'],await loadPolicy(db,engr.orgId)))summaries.set(t.id,t);
   rows = await listPendingProcurement(db, engr.orgId);
   if (focus) {
     rows = rows.filter(row => row.id === focus);
@@ -73,6 +77,7 @@ const mayAct = (row: PendingProcurementRow): boolean =>
       <div data-register data-engr-list style="display:grid;gap:1.25rem;max-width:44rem">
         {rows.map((r) => (
           <div data-fields={JSON.stringify({ RFQ: r.rfqNo, Request: r.requestNo, Location: r.stationName, Contractor: r.selectedContractorName ?? 'None' })} class="engr-card">
+            {summaries.has(r.id) && <TaskSummary kind="rfq" id={r.id} item={summaries.get(r.id)}/>}
             <p class="engr-card__label">{r.rfqNo}</p>
             <p class="engr-meta">
               <span>

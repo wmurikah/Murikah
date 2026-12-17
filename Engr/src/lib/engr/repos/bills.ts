@@ -1,3 +1,4 @@
+import { independentSql } from '../workflow/sod.ts';
 /**
  * Reads for the billing screens. Writes go through workflow/billState.ts. Every
  * query is org-scoped.
@@ -89,10 +90,11 @@ export async function listPendingBills(
   db: Client,
   orgId: string,
   level: 1 | 2 | 3,
+  actorId?: string,
 ): Promise<BillListRow[]> {
   const res = await db.execute({
-    sql: `${BILL_LIST_SELECT} AND b.status = ? ORDER BY b.created_at`,
-    args: [orgId, LEVEL_STATUS[level]],
+    sql: `${BILL_LIST_SELECT} AND b.status = ? ${actorId?" AND "+independentSql('bill'):""} ORDER BY b.created_at`,
+    args: [orgId, LEVEL_STATUS[level],...(actorId?[actorId,actorId]:[])],
   });
   return res.rows.map((r) => mapBillRow(r as Record<string, unknown>));
 }

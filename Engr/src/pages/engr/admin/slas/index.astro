@@ -2,6 +2,7 @@
 export const prerender = false;
 
 /** SLAs list. Gate: slas.view; create/edit gates on slas.manage. */
+import {loadPolicy,kinds,modules} from '@engr/workflow/monitor';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import EmptyState from '@/components/engr/EmptyState.astro';
 import { getEngrEnv } from '@engr/env';
@@ -17,6 +18,7 @@ const canManage = can(Astro.locals, 'slas.manage');
 const saved = Astro.url.searchParams.get('saved');
 const errorCode = Astro.url.searchParams.get('error');
 
+const policy=allowed && canManage ? await loadPolicy(await getDb(getEngrEnv(),Astro.locals),engr.orgId):null;
 let rows: SlaRow[] = [];
 if (allowed) {
   const db = await getDb(getEngrEnv(), Astro.locals);
@@ -49,7 +51,7 @@ if (allowed) {
   {
     errorCode && (
       <p class="engr-error" role="alert">
-        That action could not be completed.
+        {errorCode==='targets'?'Enter whole hours from 1 to 8760 and select at least one workflow before enabling automatic reminders.':'Check the SLA name, targets and permissions before saving.'}
       </p>
     )
   }
@@ -94,4 +96,16 @@ if (allowed) {
       </div>
     )
   }
+ {policy && <section class="engr-panel" id="workflow-alerts">
+   <h2>Automatic reminders and escalations</h2>
+   <p>Set hours for each step. Leave a module blank to turn off its alerts. Existing SLA targets, maintenance dates, quotation deadlines and invoice due dates take priority.</p>
+   <p>Every five minutes the system checks overdue work, including existing records. Each stage receives one reminder, then one escalation to engineering management or finance. If there is no eligible recipient, the reminder goes to management. Records already past escalation go straight to management.</p>
+   <form method="post" action="/api/admin/workflow-alerts" class="engr-form">
+    <label><input type="checkbox" name="enabled" checked={policy.enabled}/> Enable reminders through the organisation’s notification channels</label>
+    <div class="engr-targets">{kinds.map(k=><label>{modules[k][0]} (hours)
+     <input class="engr-input" type="number" min="1" max="8760" name={k} value={policy.hours[k]}/></label>)}</div>
+    <label>Escalate after this many overdue hours<input class="engr-input" required type="number" min="1" max="8760" name="delay" value={policy.escalationHours}/></label>
+    <button class="engr-btn engr-btn--primary">Save reminder rules</button>
+   </form>
+ </section>}
 </EngrLayout>

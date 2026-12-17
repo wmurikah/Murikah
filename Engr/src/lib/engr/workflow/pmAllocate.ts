@@ -11,6 +11,7 @@ import { enqueue } from '../notify';
 
 const newId = (): string => crypto.randomUUID().replace(/-/g, '');
 
+import { allocatableSchedule } from './maintenanceGate.ts';
 function isUniqueViolation(err: unknown): boolean {
   const text = String(err instanceof Error ? err.message : err);
   return text.includes('UNIQUE') || text.includes('SQLITE_CONSTRAINT');
@@ -43,7 +44,7 @@ async function loadOccurrence(
                  a.station_id AS asset_station_id, s.status AS schedule_status,
                  s.category_id, s.assigned_contractor_id, s.sla_id
             FROM pm_occurrences o
-            JOIN pm_schedules s ON s.id = o.pm_schedule_id
+            JOIN pm_schedules s ON s.id = o.pm_schedule_id AND s.org_id=o.org_id
             LEFT JOIN assets a ON a.id = s.asset_id AND a.org_id = s.org_id AND a.deleted_at IS NULL
            WHERE o.id = ? AND o.org_id = ? LIMIT 1`,
     args: [occurrenceId, orgId],
@@ -111,12 +112,16 @@ export async function allocateOccurrence(
     try {
       const moved = await tx.execute({
         sql: `UPDATE pm_occurrences SET status = 'WORK_ORDER_CREATED', updated_at = ?
-               WHERE id = ? AND org_id = ? AND status IN ('SCHEDULED', 'NOTIFIED_1M', 'NOTIFIED_2W')`,
-        args: [now, occ.occurrenceId, orgId],
+               WHERE id = ? AND org_id = ? AND status IN ('SCHEDULED', 'NOTIFIED_1M', 'NOTIFIED_2W')
+                 AND EXISTS (SELECT 1 FROM pm_schedules s WHERE s.org_id=pm_occurrences.org_id
+                   AND s.id=pm_occurrences.pm_schedule_id AND ${allocatableSchedule}
+                   AND s.station_id=? AND s.assigned_contractor_id=? AND s.asset_id IS ?
+                   AND s.category_id IS ? AND s.sla_id IS ?)`,
+        args: [now, occ.occurrenceId, orgId,stationId,contractorId,occ.assetId,occ.categoryId,occ.slaId],
       });
       if (moved.rowsAffected === 0) {
         await tx.rollback();
-        return { ok: false, code: 'conflict', message: 'This occurrence was already allocated.' };
+        return { ok: false, code: 'conflict', message: 'Check the current occurrence, schedule, asset location and contractor before allocating.' };
       }
 
       await tx.execute({

@@ -1,4 +1,5 @@
 ---
+import {label,failure} from '@engr/workflow/presentation';
 export const prerender = false;
 
 /**
@@ -6,6 +7,7 @@ export const prerender = false;
  * history, and an Allocate action that creates the work order. Gate: pm.view;
  * allocation requires pm.allocate.
  */
+import TaskSummary from '@/components/engr/TaskSummary.astro';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
@@ -54,7 +56,7 @@ if (allowed && id) {
   }
 }
 if (allowed && !occ) Astro.response.status = 404;
-const canAllocate = hasAllocatePermission && occ != null && ALLOCATABLE.includes(occ.status);
+const canAllocate = hasAllocatePermission && occ != null && !occ.problem && !workOrder && ALLOCATABLE.includes(occ.status);
 ---
 
 <EngrLayout title="PM occurrence">
@@ -69,7 +71,7 @@ const canAllocate = hasAllocatePermission && occ != null && ALLOCATABLE.includes
   {
     errorCode && (
       <p class="engr-error" role="alert">
-        That action could not be completed. Refresh and try again.
+        {failure(errorCode,'Open the schedule and check its location, active contractor and activation before allocating.')}
       </p>
     )
   }
@@ -83,12 +85,13 @@ const canAllocate = hasAllocatePermission && occ != null && ALLOCATABLE.includes
       <p class="engr-empty">That occurrence was not found in your organisation.</p>
     ) : (
       <>
+        <TaskSummary kind="pm_occurrence" id={occ.id} actionLink={canAllocate?'#allocate':`/pm/schedules/${occ.scheduleId}`} button={canAllocate?'Review allocation':'Review schedule'} />
         <dl class="engr-detail">
           <dt>Due date</dt>
           <dd>{occ.dueDate}</dd>
           <dt>Status</dt>
           <dd>
-            <span class="engr-pill">{occ.status}</span>
+            <span class="engr-pill">{label(occ.status)}</span>
           </dd>
           <dt>Location</dt>
           <dd>{occ.stationName ?? 'Any'}</dd>
@@ -103,9 +106,10 @@ const canAllocate = hasAllocatePermission && occ != null && ALLOCATABLE.includes
           </p>
         )}
 
+        {hasAllocatePermission && occ.problem && ALLOCATABLE.includes(occ.status) && <p class="engr-notice">{occ.problem} <a href={`/pm/schedules/${occ.scheduleId}`}>Review schedule and correct setup</a></p>}
         {canAllocate ? (
           <div class="engr-panel">
-            <h2>Allocate</h2>
+            <h2 id="allocate">Allocate</h2>
             <p class="engr-field__hint">
               Create a work order for the assigned contractor. It enters the standard flow at
               contractor acceptance.
@@ -149,12 +153,12 @@ const canAllocate = hasAllocatePermission && occ != null && ALLOCATABLE.includes
           ) : (
             <ul data-engr-list class="engr-card__list">
               {history.map((h) => (
-                <li data-fields={JSON.stringify({ Channel: h.channel, Subject: h.subject ?? 'Not set', Status: h.status })}>
+                <li data-fields={JSON.stringify({ Channel: label(h.channel), Subject: h.subject ?? 'Not set', Status: label(h.status) })}>
                   <span>
-                    {h.channel} {h.subject}
+                    {label(h.channel)} {h.subject}
                   </span>
                   <span class="engr-card__muted">
-                    {h.status} {relativeAge(h.createdAt)} ago
+                    {label(h.status)} {relativeAge(h.createdAt)} ago
                   </span>
                 </li>
               ))}

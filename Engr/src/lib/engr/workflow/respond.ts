@@ -51,9 +51,10 @@ function destination(request: Request, fallback: string): string {
 }
 
 export function redirectResponse(request: Request, fallback: string, query = ''): Response {
-  const base = destination(request, fallback);
-  const url = query ? `${base}${base.includes('?') ? '&' : '?'}${query}` : base;
-  return new Response(null, { status: 303, headers: { location: url } });
+  const url = new URL(destination(request, fallback));
+  for(const name of ['error','invoice_error','saved','done','assigned','submitted','recorded','recalled','reminded','reminder','sent','released','attached','approved','issued','cancelled','closed','created','reversed','invoice'])url.searchParams.delete(name);
+  new URLSearchParams(query).forEach((v,k)=>url.searchParams.set(k,v));
+  return new Response(null, { status: 303, headers: { location: url.href } });
 }
 
 export async function readBody(request: Request): Promise<Record<string, unknown>> {

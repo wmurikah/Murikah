@@ -1,3 +1,4 @@
+import { causeCode } from '@engr/workflow/presentation';
 export const prerender = false;
 
 /** Authorised write entrypoint for the auditable asset custody workflow. */
@@ -46,5 +47,5 @@ export const POST: APIRoute = async ({ request, locals }) => {
   }
   const status = result.code === 'forbidden' ? 403 : result.code === 'not_found' ? 404 : result.code === 'conflict' ? 409 : 422;
   if (wantsJson(request)) return jsonResponse({ ok: false, error: result.code, message: result.message }, status);
-  return new Response(null, { status: 303, headers: { location: `${back}?error=${encodeURIComponent(result.code)}` } });
+  return new Response(null, { status: 303, headers: { location: `${back}?error=${encodeURIComponent(causeCode(result))}` } });
 };

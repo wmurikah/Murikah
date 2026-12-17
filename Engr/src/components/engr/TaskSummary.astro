@@ -1,0 +1,72 @@
+---
+import { loadPolicy, readTask, type Task, type Kind } from '@engr/workflow/monitor';
+import { getDb } from '@engr/db';
+import { getEngrEnv } from '@engr/env';
+import { slaText } from '@engr/workflow/presentation';
+import { historyTime } from '@engr/workHistory';
+interface Props {
+  kind: Kind;
+  id: string;
+  item?: Task;
+  actionLink?: string;
+  button?: string;
+}
+const { kind, id, item, actionLink, button } = Astro.props;
+const org = Astro.locals.engr!.orgId;
+async function load() {
+  const db = await getDb(getEngrEnv(), Astro.locals);
+  return readTask(db, org, kind, id, await loadPolicy(db, org));
+}
+const task = item ?? (await load());
+const date = task?.due ? historyTime(task.due) : null;
+---
+
+{
+  task && (
+    <section class="engr-handoff" aria-label="Current workflow step">
+      <div>
+        <>
+          <span class="engr-card__label">Current status</span>
+          <strong>{task.status}</strong>
+        </>
+      </div>
+      <div>
+        <>
+          <span class="engr-card__label">Responsible party</span>
+          <strong>{task.owner}</strong>
+        </>
+      </div>
+      <div>
+        <span class="engr-card__label">Next action</span>
+        {task.action}
+      </div>
+      <div>
+        <span class="engr-card__label">Deadline</span>
+        {date ? (
+          <time datetime={date.iso} title={date.utc}>
+            {date.local}
+          </time>
+        ) : (
+          'No deadline set'
+        )}
+      </div>
+      <div>
+        <>
+          <span class="engr-card__label">SLA status</span>
+          <strong class:list={[{ 'engr-late': task.due && Date.parse(task.due) < Date.now() }]}>
+            {slaText(task.due)}
+          </strong>
+        </>
+      </div>
+      <div>
+        <span class="engr-card__label">Escalation owner</span>
+        {task.escalation}
+      </div>
+      {actionLink && (
+        <a class="engr-btn engr-btn--secondary" href={actionLink}>
+          {button ?? 'Review next action'}
+        </a>
+      )}
+    </section>
+  )
+}

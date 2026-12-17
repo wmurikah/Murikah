@@ -1,4 +1,5 @@
 ---
+import {label} from '@engr/workflow/presentation';
 export const prerender = false;
 
 import EngrLayout from '@/layouts/EngrLayout.astro';
@@ -163,12 +164,12 @@ const now = new Date();
                   </a>
                 </td>
                 <td>{r.stationName}</td>
-                <td class="engr-wrap">{r.issue}</td>
+                <td class="engr-wrap">{r.issue}{['OPEN','ACCEPTED'].includes(r.status) && <div class="engr-field__hint">{r.engineer??"Engineering manager queue"}</div>}</td>
                 <td>
                   <span class={badgeClass(r.priority)}>{r.priority}</span>
                 </td>
                 <td>
-                  <span class="engr-status">{r.status}</span>
+                  <span class="engr-status">{label(r.status)}</span>
                 </td>
                 <td>{relativeAge(r.createdAt, now)}</td>
               </tr>

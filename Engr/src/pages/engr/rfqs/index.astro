@@ -2,6 +2,7 @@
 export const prerender = false;
 
 /** Engineer RFQ list: every RFQ in the org, with invite and quote counts. */
+import {rfqStage} from '@engr/workflow/presentation';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import ActionQueueLink from '@/components/engr/ActionQueueLink.astro';
 import { getEngrEnv } from '@engr/env';
@@ -77,7 +78,7 @@ if (allowed) {
                 <td class="engr-num">{r.invited}</td>
                 <td class="engr-num">{r.quoted}</td>
                 <td>
-                  <span class="engr-status">{r.status}</span>
+                  <span class="engr-status">{rfqStage(r,r.quoted)}</span>
                 </td>
               </tr>
             ))}

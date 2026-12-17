@@ -1,4 +1,6 @@
 ---
+import HistoryTime from '@/components/engr/HistoryTime.astro';
+import {label} from '@engr/workflow/presentation';
 export const prerender = false;
 
 import EngrLayout from '@/layouts/EngrLayout.astro';
@@ -91,16 +93,16 @@ for (const row of deliveryRows) {
             <tbody>
               {deliveryRows.map((row) => (
                 <tr>
-                  <td><time datetime={row.occurredAt}>{new Date(row.occurredAt).toLocaleString('en-KE')}</time></td>
+                  <td><HistoryTime at={row.occurredAt}/></td>
                   <td>{row.actorName}</td>
-                  <td>{row.channel}</td>
+                  <td>{label(row.channel)}</td>
                   <td>{row.recipient}</td>
                   <td>
                     {row.subject ?? 'Notification'}
                     {row.templateKey && <span class="engr-muted"> ({row.templateKey})</span>}
                   </td>
                   <td>{row.action}</td>
-                  <td><span class="engr-status">{row.status}</span></td>
+                  <td><span class="engr-status">{label(row.status)}</span></td>
                   <td>{row.reason ?? '—'}</td>
                   {canRetry && (
                     <td>
@@ -141,7 +143,7 @@ for (const row of deliveryRows) {
         <tbody>
           {rows.map((row) => (
             <tr>
-              <td><time datetime={row.createdAt}>{new Date(row.createdAt).toLocaleString('en-KE')}</time></td>
+              <td><HistoryTime at={row.createdAt}/></td>
               <td>{row.actorName}</td>
               <td>{row.action}</td>
               <td>{row.entityType ? `${row.entityType}${row.entityId ? ` · ${row.entityId}` : ''}` : '—'}</td>

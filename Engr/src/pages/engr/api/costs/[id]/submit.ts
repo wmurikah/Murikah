@@ -1,3 +1,4 @@
+import { causeCode } from '@engr/workflow/presentation';
 export const prerender = false;
 
 /** Submit a cost to level 1. Gate: cost.create and cost.submit, plus ownership in the ladder. */
@@ -35,5 +36,5 @@ export const POST: APIRoute = async ({ request, locals, params }) => {
           : 422;
   return wantsJson(request)
     ? jsonResponse({ ok: false, error: result.code, message: result.message }, status)
-    : redirectResponse(request, back, `error=${result.code}`);
+    : redirectResponse(request, back, `error=${causeCode(result)}`);
 };

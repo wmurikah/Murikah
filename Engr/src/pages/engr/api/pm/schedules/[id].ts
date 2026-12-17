@@ -1,3 +1,4 @@
+import { causeCode } from '@engr/workflow/presentation';
 export const prerender = false;
 
 /**
@@ -53,7 +54,7 @@ export const POST: APIRoute = async ({ request, locals, params }) => {
           { ok: false, error: result.code, message: result.message },
           statusFor(result.code),
         )
-      : redirectResponse(request, back, `error=${result.code}`);
+      : redirectResponse(request, back, `error=${causeCode(result)}`);
   }
 
   const result = await updateSchedule(db, ctx, id, parseSchedule(body));
@@ -67,5 +68,5 @@ export const POST: APIRoute = async ({ request, locals, params }) => {
         { ok: false, error: result.code, message: result.message },
         statusFor(result.code),
       )
-    : redirectResponse(request, back, `error=${result.code}`);
+    : redirectResponse(request, back, `error=${causeCode(result)}`);
 };

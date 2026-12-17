@@ -1,4 +1,5 @@
 ---
+import {label} from '@engr/workflow/presentation';
 export const prerender = false;
 
 /**
@@ -9,6 +10,8 @@ export const prerender = false;
  * require payment.reverse and a separate review step. The
  * approver-versus-payer switch is enforced server-side.
  */
+import TaskSummary from '@/components/engr/TaskSummary.astro';
+import {loadTasks,loadPolicy,type Task} from '@engr/workflow/monitor';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
@@ -34,9 +37,11 @@ const reversed = Astro.url.searchParams.get('reversed');
 let ready: ReadyBillRow[] = [];
 let recent: RecentPaymentRow[] = [];
 const focus = Astro.url.searchParams.get('focus');
+const summaries=new Map<string,Task>();
 if (allowed) {
   const db = await getDb(getEngrEnv(), Astro.locals);
-  ready = await listReadyBills(db, engr.orgId);
+  for(const t of await loadTasks(db,engr.orgId,['bill'],await loadPolicy(db,engr.orgId)))summaries.set(t.id,t);
+  ready = await listReadyBills(db, engr.orgId,canRecord?engr.userId:undefined);
   recent = await listRecentPayments(db, engr.orgId);
   if (focus) {
     ready = ready.filter(row => row.id === focus);
@@ -65,7 +70,7 @@ const outstanding = (b: ReadyBillRow) => b.totalMinor - b.paidMinor;
   {
     errorCode === 'conflict' && (
       <p class="engr-error" role="alert">
-        That bill is no longer ready, or the payment cannot change. Refresh and try again.
+        Review the current balance and payment history. Only approved bills with an outstanding amount can be paid.
       </p>
     )
   }
@@ -120,7 +125,8 @@ const outstanding = (b: ReadyBillRow) => b.totalMinor - b.paidMinor;
             <div data-engr-list class="engr-quotes">
               {ready.map((b) => (
                 <div data-fields={JSON.stringify({ Bill: b.billNo, Contractor: b.contractorName })} class="engr-quote">
-                  <div class="engr-quote__head">
+                  {summaries.has(b.id) && <TaskSummary kind="bill" id={b.id} item={summaries.get(b.id)} actionLink={canRecord?'#amount-'+b.id:undefined} button="Enter payment"/>}
+            <div class="engr-quote__head">
                     <div>
                       <a href={`/bills/${b.id}`}>{b.billNo}</a>, {b.contractorName}
                     </div>
@@ -231,7 +237,7 @@ const outstanding = (b: ReadyBillRow) => b.totalMinor - b.paidMinor;
                       <td class="engr-col-mid">{p.method ?? 'Not set'}</td>
                       <td class="engr-col-lo engr-num">{shortDate(p.paidAt) || 'Not set'}</td>
                       <td>
-                        <span class="engr-status">{p.status}</span>
+                        <span class="engr-status">{label(p.status)}</span>
                       </td>
                       {canReverse && (
                         <td>

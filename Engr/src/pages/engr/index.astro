@@ -11,6 +11,8 @@ export const prerender = false;
  * than inventing a permission. The target list pages enforce their own access,
  * so a drill link never exposes anything the viewer could not already reach.
  */
+import Bottlenecks from '@/components/engr/Bottlenecks.astro';
+import {listReadyBills} from '@engr/repos/payments';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import EngrBarChart from '@/components/engr/EngrBarChart.astro';
 import EngrDonut from '@/components/engr/EngrDonut.astro';
@@ -43,6 +45,7 @@ if (!allowed) {
 
 const db = await getDb(getEngrEnv(), Astro.locals);
 
+const payments=can(Astro.locals,'payment.record')?await listReadyBills(db,engr.orgId,engr.userId):null;
 let data: Dashboard | null = null;
 let charts: DashboardCharts | null = null;
 if (allowed) {
@@ -100,6 +103,8 @@ const spendByContractor = charts
     }
   </div>
 
+  {payments && <p><a href="/payments">Ready for you to record payment ({payments.length})</a></p>}
+  {engr.roles.some(r=>['ENGINEERING_MANAGER','ADMIN','OWNER','FINANCIAL_CONTROLLER'].includes(r)) && <Bottlenecks/>}
   {
     (can(Astro.locals, 'arrival.confirm') ||
       can(Astro.locals, 'rfq.award') ||
