@@ -64,6 +64,19 @@ const { listTechniciansForContractor } = await import('../src/lib/engr/repos/tec
 const { listTechniciansAdmin } = await import('../src/lib/engr/repos/adminTechnicians.ts');
 const { getSla, updateSla, createSla, listSlasAdmin } = await import('../src/lib/engr/repos/adminSlas.ts');
 const { assignmentDeadline, technicianLabel, nextStep } = await import('../src/lib/engr/workOrderGuidance.ts');
+const { POST: routeEngineer } = await import('../src/pages/engr/api/requests/[id]/engineer.ts');
+const { POST: inviteReminder } = await import('../src/pages/engr/api/rfqs/[id]/remind.ts');
+const { loadTasks, kinds, loadPolicy, readTask } = await import('../src/lib/engr/workflow/monitor.ts');
+const { scanWorkflowAlerts, savePolicy } = await import('../src/lib/engr/workflow/alerts.ts');
+const { setScheduleStatus } = await import('../src/lib/engr/repos/pm.ts');
+const { allocateOccurrence } = await import('../src/lib/engr/workflow/pmAllocate.ts');
+const { billEligibility } = await import('../src/lib/engr/workflow/billState.ts');
+const { listReadyBills, recordPayment } = await import('../src/lib/engr/repos/payments.ts');
+const { POST: configureAlerts } = await import('../src/pages/engr/api/admin/workflow-alerts.ts');
+const { listPendingCosts } = await import('../src/lib/engr/repos/workCosts.ts');
+const { listPendingBills } = await import('../src/lib/engr/repos/bills.ts');
+const { createRfqWithInvitations } = await import('../src/lib/engr/repos/rfqs.ts');
+const { rfqStage, dueTime, label, causeCode, failure } = await import('../src/lib/engr/workflow/presentation.ts');
 hooks.deregister();
 
 const manager = {
@@ -658,4 +671,245 @@ test('only the selected SLA assignment target drives pending deadlines, with dis
   assert.ok((await updateSla(db,manager,id,{ ...input, assignmentHours: null })).ok);
   assert.equal((await listSlasAdmin(db,'o'))[0].assignmentHours, null);
   assert.equal(assignmentDeadline(await list()), null);
+});
+
+test('Routing, rejection and independent replacement preserve the previous order', async (t) => {
+  const db = await setup(t);
+  await db.executeMultiple(`
+ INSERT INTO user_roles(user_id,role_id) SELECT 'creator',id FROM roles WHERE code='ENGINEER';
+ INSERT INTO user_roles(user_id,role_id) SELECT 'vendor',id FROM roles WHERE code='CONTRACTOR';
+ INSERT INTO contractors(id,org_id,name,is_prequalified) VALUES('other','o','other',1);
+ INSERT INTO contractor_stations(org_id,contractor_id,station_id) VALUES('o','v','s');
+ INSERT INTO service_requests(id,org_id,request_no,station_id,raised_by,issue,status) VALUES ('r','o','SR-01','s','station','Pump','ACCEPTED');
+ INSERT INTO work_orders(id,org_id,wo_no,request_id,station_id,created_by,contractor_id,status) VALUES ('old','o','WO-01','r','s','creator','other','CONTRACTOR_REJECTED');`);
+  const router = { ...manager, perms: [...manager.perms, 'engineer_assignments.manage'] };
+  assert.equal(
+    (await post(routeEngineer, 'r', { ...router, mfaVerifiedAt: 0 }, { engineer_id: 'creator' }))
+      .status,
+    403,
+  );
+  const body = { engineer_id: 'creator' };
+  assert.equal((await post(routeEngineer, 'r', manager, body)).status, 403);
+  assert.equal((await post(routeEngineer, 'r', router, body)).status, 200);
+  assert.equal((await post(routeEngineer, 'r', router, body)).status, 409);
+  const creator = { ...manager, userId: 'creator', perms: [...manager.perms, 'workorder.create'] };
+  const replace = (id: string) =>
+    post(assign, 'r', creator, { contractor_id: 'v', replaces_id: id });
+  assert.equal((await replace('stale')).status, 409);
+  const response = await replace('old');
+  assert.equal(response.status, 201, await response.clone().text());
+  const { workOrderId } = await response.json();
+  const competing = await createRfqWithInvitations(db, manager, {
+    requestId: 'r',
+    dueDate: null,
+    thresholdMinor: null,
+    contractorIds: ['v'],
+  });
+  assert.equal(competing.ok, false);
+  if (!competing.ok) assert.equal(competing.code, 'conflict');
+  assert.equal((await replace('old')).status, 409);
+  assert.equal(
+    (await db.execute("SELECT status FROM work_orders WHERE id='old'")).rows[0].status,
+    'CONTRACTOR_REJECTED',
+  );
+  assert.equal((await post(assign, 'r', creator, { work_order_id: workOrderId })).status, 403);
+  assert.equal((await post(assign, 'r', manager, { work_order_id: workOrderId })).status, 201);
+});
+
+test('Maintenance activation and allocation check schedule setup and independence', async (t) => {
+  const db = await setup(t);
+  await db.executeMultiple(`
+ INSERT INTO pm_schedules(id,org_id,name,station_id,status,created_by) VALUES('p','o','Inspect','s','PAUSED','creator');
+ INSERT INTO pm_occurrences(id,org_id,pm_schedule_id,due_date) VALUES('visit','o','p','2026-12-01');`);
+  assert.equal((await allocateOccurrence(db, manager, 'visit')).ok, false);
+  assert.equal((await setScheduleStatus(db, manager, 'p', 'ACTIVE')).ok, false);
+  await db.execute("UPDATE pm_schedules SET assigned_contractor_id='v'");
+  assert.equal(
+    (await setScheduleStatus(db, { ...manager, userId: 'creator' }, 'p', 'ACTIVE')).ok,
+    false,
+  );
+  assert.equal((await setScheduleStatus(db, manager, 'p', 'ACTIVE')).ok, true);
+  const policy = await loadPolicy(db, 'o');
+  assert.equal(
+    (await readTask(db, 'o', 'pm_occurrence', 'visit', policy))?.permission,
+    'pm.allocate',
+  );
+  await db.execute('UPDATE pm_schedules SET assigned_contractor_id=NULL');
+  assert.equal((await readTask(db, 'o', 'pm_occurrence', 'visit', policy))?.permission, 'pm.edit');
+  assert.equal((await allocateOccurrence(db, manager, 'visit')).ok, false);
+});
+
+test('Monitoring is scoped, opt-in, and sends once per overdue stage and escalation', async (t) => {
+  const db = await setup(t);
+  await db.executeMultiple(`
+ INSERT INTO user_roles(user_id,role_id) SELECT 'manager',id FROM roles WHERE code='ENGINEERING_MANAGER';
+ INSERT INTO work_orders(id,org_id,wo_no,station_id,created_by,contractor_id,status,updated_at)
+ VALUES ('w','o','WO-01','s','creator','v','CONTRACTOR_ACCEPTED','2026-01-01T00:00:00Z');`);
+  const now = Date.parse('2026-01-01T01:01Z');
+  assert.equal(await scanWorkflowAlerts(db, now), 0);
+  const policy = { enabled: true, hours: { work_order: 1 }, escalationHours: 2 };
+  await savePolicy(db, 'o', 'manager', policy);
+  assert.equal((await loadTasks(db, 'x', kinds, policy)).length, 0);
+  const [task] = await loadTasks(db, 'o', kinds, policy);
+  assert.equal(task.owner, 'Demo Services');
+  assert.equal(task.due, '2026-01-01T01:00:00.000Z');
+  assert.equal(await scanWorkflowAlerts(db, now), 1);
+  assert.equal(await scanWorkflowAlerts(db, now), 0);
+  assert.equal(await scanWorkflowAlerts(db, now + 7200000), 1);
+  assert.equal(await scanWorkflowAlerts(db, now + 7200000), 0);
+  const rows = (await db.execute("SELECT * FROM notifications WHERE entity_id='w'")).rows;
+  assert.ok(
+    rows.some((r) => r.recipient_contractor_id === 'v' && r.template_key === 'workflow.reminder'),
+  );
+  assert.ok(
+    rows.some((r) => r.recipient_user_id === 'manager' && r.template_key === 'workflow.escalation'),
+  );
+  await db.execute("UPDATE work_orders SET status='CANCELLED'");
+  assert.equal((await loadTasks(db, 'o', kinds, policy)).length, 0);
+});
+
+test('An independent bill reviewer is required, but the L3 approver can record payment', async (t) => {
+  const db = await setup(t);
+  await db.executeMultiple(`
+ INSERT INTO bills(id,org_id,bill_no,contractor_id,total_minor,status) VALUES('b','o','B01','v',1000,'APPROVED_READY_FOR_PAYMENT');
+ INSERT INTO bill_approvals(org_id,bill_id,level,approver_id,decision) VALUES('o','b',3,'manager','APPROVED');`);
+  assert.equal((await billEligibility(db, 'o', 'b', 'manager')).ok, false);
+  assert.equal((await billEligibility(db, 'o', 'b', 'creator')).ok, true);
+  const actor = { ...manager, perms: ['payment.record', 'payment.view', 'bill.view'] };
+  assert.equal((await listReadyBills(db, 'o', 'manager')).length, 1);
+  assert.equal((await getPendingNavigationCounts(db, actor, '2026-01-01')).payments, 1);
+  assert.equal(
+    (
+      await recordPayment(db, actor, {
+        billId: 'b',
+        amountMinor: 1000,
+        reference: 'REF',
+        method: 'Cash',
+        paidAt: null,
+      })
+    ).ok,
+    true,
+  );
+  assert.equal((await listReadyBills(db, 'o', 'manager')).length, 0);
+  assert.equal((await getPendingNavigationCounts(db, actor, '2026-01-01')).payments ?? 0, 0);
+});
+
+test('RFQ reminders require release authority and an outstanding invitation and are throttled', async (t) => {
+  const db = await setup(t);
+  await db.executeMultiple(`
+ INSERT INTO service_requests(id,org_id,request_no,station_id,raised_by,issue,status) VALUES ('r','o','SR-01','s','station','Pump','ACCEPTED');
+ INSERT INTO rfqs(id,org_id,rfq_no,request_id,created_by,status,currency,released_at) VALUES('q','o','Q1','r','creator','OPEN','KES','2026-01-01');
+ INSERT INTO rfq_invitations(org_id,rfq_id,contractor_id) VALUES('o','q','v');`);
+  const body = { contractor_id: 'v' };
+  const actor = { ...manager, perms: ['rfq.view', 'rfq.release'] };
+  assert.equal((await post(inviteReminder, 'q', manager, body)).status, 403);
+  assert.equal((await post(inviteReminder, 'q', actor, body)).status, 200);
+  assert.equal((await post(inviteReminder, 'q', actor, body)).status, 409);
+  await db.execute("UPDATE rfq_invitations SET status='DECLINED'");
+  assert.equal((await (await post(inviteReminder, 'q', actor, body)).json()).error, 'responded');
+});
+
+test('Review queues exclude submitters and earlier approvers at each level', async (t) => {
+  const db = await setup(t);
+  await db.executeMultiple(`
+ INSERT INTO work_orders(id,org_id,wo_no,station_id,created_by,contractor_id,status) VALUES ('w','o','WO-01','s','creator','v','CLOSED');
+ INSERT INTO work_costs(id,org_id,work_order_id,contractor_id,status,current_level) VALUES ('c','o','w','v','PENDING_L1',1);
+ INSERT INTO bills(id,org_id,bill_no,contractor_id,total_minor,status,current_level) VALUES('b','o','B01','v',1000,'PENDING_L3_FC',3);
+ INSERT INTO bill_approvals(org_id,bill_id,level,approver_id,decision) VALUES('o','b',1,'manager','APPROVED');
+ INSERT INTO audit_logs(org_id,actor_user_id,action,entity_type,entity_id) VALUES('o','manager','cost.submit','work_cost','c');`);
+  assert.equal((await listPendingCosts(db, 'o', 1, 'manager')).length, 0);
+  assert.equal((await listPendingCosts(db, 'o', 1, 'creator')).length, 1);
+  assert.equal((await listPendingBills(db, 'o', 3, 'manager')).length, 0);
+  assert.equal((await listPendingBills(db, 'o', 3, 'creator')).length, 1);
+});
+
+test('Only authorised staff can enable a validated reminder policy', async (t) => {
+  const db = await setup(t);
+  const rules = { enabled: 'on', delay: '3', rfq: '2' };
+  const admin = { ...manager, perms: ['slas.manage', 'slas.view'] };
+  assert.equal((await post(configureAlerts, '', manager, rules)).status, 403);
+  assert.equal((await post(configureAlerts, '', admin, { ...rules, rfq: '-1' })).status, 422);
+  assert.equal((await post(configureAlerts, '', admin, rules)).status, 200);
+  assert.deepEqual(await loadPolicy(db, 'o'), {
+    enabled: true,
+    escalationHours: 3,
+    hours: { rfq: 2 },
+  });
+  assert.equal((await loadPolicy(db, 'x')).enabled, false);
+});
+
+test('A paused schedule routes to setup after an asset moves, then to an independent manager', async (t) => {
+  const db = await setup(t);
+  await db.executeMultiple(`
+ INSERT INTO assets(id,org_id,tag,name,station_id) VALUES('a','o','Tag','Pump','b');
+ INSERT INTO pm_schedules(id,org_id,name,station_id,status,asset_id,created_by,assigned_contractor_id) VALUES('p','o','Inspect','s','PAUSED','a','creator','v');
+ INSERT INTO pm_occurrences(id,org_id,pm_schedule_id,due_date) VALUES('visit','o','p','2026-12-01');`);
+  const policy = await loadPolicy(db, 'o');
+  const [task] = await loadTasks(db, 'o', kinds, policy);
+  assert.equal(task.permission, 'pm.edit');
+  assert.equal((await setScheduleStatus(db, manager, 'p', 'ACTIVE')).ok, false);
+  await db.execute("UPDATE pm_schedules SET station_id='b'");
+  const [review] = await loadTasks(db, 'o', kinds, policy);
+  assert.equal(review.permission, 'pm.activate');
+  assert.equal(review.except, 'creator');
+  assert.equal((await setScheduleStatus(db, manager, 'p', 'ACTIVE')).ok, true);
+  assert.equal((await allocateOccurrence(db, manager, 'visit')).ok, true);
+  assert.equal((await allocateOccurrence(db, manager, 'visit')).ok, false);
+});
+
+test('Plain stages and EAT date-only deadlines preserve the stored values', () => {
+  const draft = { status: 'OPEN', submittedAt: null, releasedAt: null };
+  assert.equal(rfqStage(draft, 0), 'Draft');
+  assert.equal(rfqStage({ ...draft, submittedAt: '2026-01-01' }, 0), 'Awaiting release');
+  const released = { ...draft, releasedAt: '2026-01-02' };
+  assert.equal(rfqStage(released, 0), 'Awaiting quotations');
+  assert.equal(rfqStage(released, 1), 'Ready for evaluation');
+  assert.equal(label('PENDING_L3_FC'), 'Awaiting finance approval');
+  assert.equal(dueTime('2026-12-01'), '2026-12-01T20:59:59.000Z');
+  const code = causeCode({
+    message: 'The physical serial number does not match the asset register.',
+    code: 'invalid',
+  });
+  assert.match(failure(code, 'Check the tag.'), /physical serial number/);
+  assert.equal(failure('untrusted', 'Check the tag.'), 'Check the tag.');
+});
+
+test('Only outstanding invitees receive automatic RFQ reminders, without exposing other vendors', async (t) => {
+  const db = await setup(t);
+  await db.executeMultiple(`
+ INSERT INTO contractors(id,org_id,name,is_prequalified) VALUES('other','o','Other supplier',1);
+ INSERT INTO service_requests(id,org_id,request_no,station_id,raised_by,issue,status) VALUES ('r','o','SR-01','s','station','Pump','ACCEPTED');
+ INSERT INTO rfqs(id,org_id,rfq_no,request_id,created_by,status,currency,released_at,due_date) VALUES('q','o','Q1','r','creator','OPEN','KES','2026-01-01','2026-01-02');
+ INSERT INTO rfq_invitations(org_id,rfq_id,contractor_id,status) VALUES('o','q','v','INVITED'),('o','q','other','DECLINED');`);
+  await savePolicy(db, 'o', 'manager', { enabled: true, hours: { rfq: 24 }, escalationHours: 4 });
+  assert.equal(await scanWorkflowAlerts(db, Date.parse('2026-01-02T21:30Z')), 1);
+  const rows = (
+    await db.execute("SELECT recipient_contractor_id,body FROM notifications WHERE entity_id='q'")
+  ).rows;
+  assert.deepEqual(
+    rows.map((row) => row.recipient_contractor_id),
+    ['v'],
+  );
+  assert.doesNotMatch(String(rows[0].body), /Other supplier/);
+});
+
+test('A missing location manager never broadcasts closure reminders to other stations', async (t) => {
+  const db = await setup(t);
+  await db.executeMultiple(`
+ INSERT INTO user_roles(user_id,role_id) SELECT 'station',id FROM roles WHERE code='STATION_MANAGER';
+ INSERT INTO user_roles(user_id,role_id) SELECT 'manager',id FROM roles WHERE code='ENGINEERING_MANAGER';
+ INSERT INTO work_orders(id,org_id,wo_no,station_id,created_by,contractor_id,status,updated_at)
+ VALUES ('w','o','WO-01','b','creator','v','WORK_DONE_PENDING_CONFIRM','2026-01-01T00:00:00Z');`);
+  await savePolicy(db, 'o', 'manager', {
+    enabled: true,
+    hours: { work_order: 1 },
+    escalationHours: 2,
+  });
+  assert.equal(await scanWorkflowAlerts(db, Date.parse('2026-01-01T01:30Z')), 1);
+  const rows = (await db.execute("SELECT recipient_user_id FROM notifications WHERE entity_id='w'"))
+    .rows;
+  assert.deepEqual(
+    rows.map((row) => row.recipient_user_id),
+    ['manager'],
+  );
 });

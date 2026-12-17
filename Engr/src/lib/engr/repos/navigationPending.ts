@@ -8,6 +8,8 @@
  * This is a read-only presentation layer; it never changes workflow state.
  */
 import type { Client } from '@libsql/client/web';
+import { allocatableSchedule, scheduleProblem } from '../workflow/maintenanceGate.ts';
+import { independentSql, payableBill, payerSql } from '../workflow/sod.ts';
 import { workOrderPath } from '../workOrderPath.ts';
 import { alwaysApproveRoles, senderSql } from './procurement.ts';
 import { actorDataScope } from '../auth/dataScope.ts';
@@ -63,7 +65,7 @@ export function requestActions(userId: string, perms: readonly string[]) {
   }
   if (has('workorder.create') || has('rfq.create')) {
     conditions.push(
-      "(sr.status = 'ACCEPTED' AND (sr.assigned_engineer_id = ? OR sr.assigned_engineer_id IS NULL) AND NOT EXISTS (SELECT 1 FROM work_orders wo WHERE wo.org_id = sr.org_id AND wo.request_id = sr.id AND wo.deleted_at IS NULL) AND NOT EXISTS (SELECT 1 FROM rfqs rq WHERE rq.org_id = sr.org_id AND rq.request_id = sr.id AND rq.status <> 'CANCELLED'))",
+      "(sr.status = 'ACCEPTED' AND (sr.assigned_engineer_id = ? OR sr.assigned_engineer_id IS NULL) AND NOT EXISTS (SELECT 1 FROM work_orders wo WHERE wo.org_id = sr.org_id AND wo.request_id = sr.id AND wo.deleted_at IS NULL AND wo.status NOT IN ('CONTRACTOR_REJECTED','CANCELLED')) AND NOT EXISTS (SELECT 1 FROM rfqs rq WHERE rq.org_id = sr.org_id AND rq.request_id = sr.id AND rq.status IN ('OPEN','SENT_TO_PROCUREMENT')))",
     );
     args.push(userId);
   }
@@ -181,13 +183,14 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
     const conditions: string[] = [];
     const args: Array<string | number> = [orgId];
     if (has('pm.activate')) {
-      conditions.push("(p.status = 'PAUSED' AND p.activated_at IS NULL AND p.created_by <> ?)");
+      conditions.push(`(p.status='PAUSED' AND p.created_by IS NOT ? AND (${scheduleProblem('p')}) IS NULL)`);
       args.push(userId);
     }
+    if(has('pm.edit')) conditions.push(`(p.status='PAUSED' AND (${scheduleProblem('p')}) IS NOT NULL)`);
     if (conditions.length)
       add(
         'maintenance',
-        'Activate schedule',
+        'Review maintenance schedule',
         `p.id, p.name`,
         (id) => '/pm/schedules/' + id,
         'FROM pm_schedules p WHERE p.org_id = ? AND (' + conditions.join(' OR ') + ')',
@@ -199,7 +202,7 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
         'Allocate maintenance',
         `o.id, (SELECT p.name FROM pm_schedules p WHERE p.org_id = o.org_id AND p.id = o.pm_schedule_id) || ' · ' || o.due_date`,
         (id) => '/pm/occurrences/' + id,
-        "FROM pm_occurrences o WHERE o.org_id = ? AND o.due_date <= ? AND o.status IN ('SCHEDULED','NOTIFIED_1M','NOTIFIED_2W')",
+        "FROM pm_occurrences o JOIN pm_schedules s ON s.id=o.pm_schedule_id AND s.org_id=o.org_id WHERE o.org_id = ? AND o.due_date <= ? AND o.status IN ('SCHEDULED','NOTIFIED_1M','NOTIFIED_2W') AND "+allocatableSchedule,
         [orgId, today],
       );
   }
@@ -221,6 +224,7 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
     }
     if (has('lpo.issue'))
       conditions.push("(l.status = 'OPEN' AND l.approved_at IS NOT NULL AND l.issued_at IS NULL)");
+    if (has('lpo.close')) conditions.push(`(l.status='IN_PROGRESS' AND NOT EXISTS(SELECT 1 FROM work_orders w WHERE w.org_id=l.org_id AND w.lpo_id=l.id AND w.deleted_at IS NULL AND w.status NOT IN ('CLOSED','CANCELLED')))`);
     if (conditions.length)
       add(
         'lpos',
@@ -275,7 +279,8 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
       'Review cost',
       `wc.id, ${costLabel}`,
       (id) => (has('cost.view') ? '/costs/' + id : '/costs/approvals?focus=' + id),
-      "FROM work_costs wc WHERE wc.org_id = ? AND wc.status IN ('PENDING_L1','PENDING_L2')",
+      `FROM work_costs wc WHERE wc.org_id = ? AND wc.status IN ('PENDING_L1','PENDING_L2') AND ${independentSql('cost')}`,
+      [orgId,userId,userId],
     );
   }
 
@@ -288,7 +293,8 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
       'Review bill',
       `id, bill_no`,
       (id) => (has('bill.view') ? '/bills/' + id : '/bills/approvals?focus=' + id),
-      'FROM bills WHERE org_id = ? AND status IN (' + statuses.join(',') + ')',
+      `FROM bills b WHERE b.org_id=? AND b.status IN (${statuses.join(',')}) AND ${independentSql('bill')}`,
+      [orgId,userId,userId],
     );
   }
 
@@ -296,7 +302,7 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
     if (has('cost.view') && has('cost.submit'))
       add(
         'costs',
-        'Submit cost',
+        'Prepare or submit cost',
         `wc.id, ${costLabel}`,
         (id) => '/costs/' + id,
         "FROM work_costs wc JOIN contractors c ON c.id = wc.contractor_id AND c.org_id = wc.org_id WHERE wc.org_id = ? AND c.portal_user_id = ? AND wc.status IN ('DRAFT','RECALLED')",
@@ -314,7 +320,7 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
     if (has('bill.view') && has('bill.submit'))
       add(
         'bills',
-        'Submit bill',
+        'Prepare or submit bill',
         `b.id, b.bill_no`,
         (id) => '/bills/' + id,
         "FROM bills b JOIN contractors c ON c.id = b.contractor_id AND c.org_id = b.org_id WHERE b.org_id = ? AND c.portal_user_id = ? AND b.status = 'DRAFT'",
@@ -328,7 +334,7 @@ export function pendingNavigationPlan(actor: PendingNavActor, today: string): Co
       'Record payment',
       `b.id, b.bill_no`,
       (id) => '/payments?focus=' + id,
-      "FROM bills b WHERE b.org_id = ? AND b.status = 'APPROVED_READY_FOR_PAYMENT' AND b.total_minor > (SELECT COALESCE(SUM(p.amount_minor),0) FROM payments p WHERE p.org_id = b.org_id AND p.bill_id = b.id AND p.status <> 'REVERSED') AND NOT EXISTS (SELECT 1 FROM bill_approvals a WHERE a.org_id = b.org_id AND a.bill_id = b.id AND a.level = 3 AND a.decision = 'APPROVED' AND a.approver_id = ?)",
+      `FROM bills b WHERE b.org_id=? AND ${payableBill} AND ${payerSql}`,
       [orgId, userId],
     );
 

@@ -8,7 +8,7 @@
 import type { Client } from '@libsql/client/web';
 import { enqueue, type SqlExecutor } from '../notify';
 import { markPaidIfCovered, reopenIfUncovered } from '../workflow/billState';
-import { checkPayer } from '../workflow/sod';
+import { checkPayer,payableBill,payerSql } from '../workflow/sod';
 
 const newId = (): string => crypto.randomUUID().replace(/-/g, '');
 
@@ -73,6 +73,13 @@ export async function recordPayment(
   const now = new Date().toISOString();
   const tx = await db.transaction('write');
   try {
+    const ready = await tx.execute({sql:`SELECT 1 FROM bills b WHERE b.org_id=? AND b.id=? AND ${payableBill} AND ${payerSql}
+      AND b.total_minor >= ? + (SELECT COALESCE(SUM(amount_minor),0) FROM payments
+        WHERE org_id=b.org_id AND bill_id=b.id AND status<>'REVERSED')`,args:[orgId,input.billId,ctx.userId,input.amountMinor]});
+    if (!ready.rows.length) {
+      await tx.rollback();
+      return {ok:false,code:'conflict',message:'Check the latest outstanding balance and payment eligibility.'};
+    }
     await tx.execute({
       sql: `INSERT INTO payments (id, org_id, bill_id, amount_minor, method, reference, paid_at, recorded_by, status)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'RECORDED')`,
@@ -268,16 +275,16 @@ export interface ReadyBillRow {
 }
 
 /** Bills ready for payment, with how much has been paid so far. */
-export async function listReadyBills(db: Client, orgId: string): Promise<ReadyBillRow[]> {
+export async function listReadyBills(db: Client, orgId: string,actorId?:string): Promise<ReadyBillRow[]> {
   const res = await db.execute({
     sql: `SELECT b.id, b.bill_no, b.total_minor, b.currency, c.name AS contractor_name,
                  (SELECT COALESCE(SUM(p.amount_minor), 0) FROM payments p
                    WHERE p.bill_id = b.id AND p.org_id = b.org_id AND p.status != 'REVERSED') AS paid
             FROM bills b
             JOIN contractors c ON c.id = b.contractor_id
-           WHERE b.org_id = ? AND b.status = 'APPROVED_READY_FOR_PAYMENT'
+           WHERE b.org_id = ? AND ${payableBill} ${actorId?' AND '+payerSql:''}
         ORDER BY b.created_at`,
-    args: [orgId],
+    args: actorId?[orgId,actorId]:[orgId],
   });
   return res.rows.map((row) => ({
     id: String(row.id),

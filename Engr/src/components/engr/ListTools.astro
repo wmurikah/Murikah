@@ -52,6 +52,7 @@
 </template>
 
 <script>
+  import { label as statusLabel } from '@engr/workflow/presentation';
   import { choices, groupRows, matches, type Column, type Filters } from '@engr/listFilters';
 
   // Keep a single return point per tab. Never restore rows from storage.
@@ -323,7 +324,9 @@
         input.checked = selected?.has(value) ?? true;
         const tally = document.createElement('span');
         tally.textContent = String(n);
-        label.replaceChildren(input, value, tally);
+        const display=reportForm && reportField==='filter.status'?statusLabel(value):value;
+        input.dataset.display=display;
+        label.replaceChildren(input, display, tally);
         options.appendChild(label);
         return input;
       });
@@ -355,7 +358,7 @@
     };
     find.oninput = () => {
       const term = find.value.trim().toLowerCase();
-      for (const item of items) item.parentElement!.hidden = !item.value.toLowerCase().includes(term);
+      for (const item of items) item.parentElement!.hidden = !(item.dataset.display??item.value).toLowerCase().includes(term);
       updateSelection();
     };
     function beginSelection() {

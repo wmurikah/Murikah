@@ -1,4 +1,5 @@
 ---
+import {label,failure} from '@engr/workflow/presentation';
 export const prerender = false;
 
 /** Contractor bills: raise a bill for a period, then attach approved costs on the bill detail. Gate: bill.view; raise gates on bill.create. */
@@ -38,7 +39,7 @@ if (allowed) {
   {
     errorCode && (
       <p class="engr-error" role="alert">
-        That bill could not be raised. Refresh and try again.
+        {failure(errorCode,'Check the billing period and review existing drafts before creating a bill.')}
       </p>
     )
   }
@@ -110,7 +111,7 @@ if (allowed) {
                     <td>{r.periodLabel ?? 'Not set'}</td>
                     <td>{formatMoneyMinor(r.totalMinor, r.currency)}</td>
                     <td>
-                      <span class="engr-status">{r.status}</span>
+                      <span class="engr-status">{label(r.status)}</span>
                     </td>
                   </tr>
                 ))}

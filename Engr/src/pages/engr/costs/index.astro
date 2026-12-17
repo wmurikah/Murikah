@@ -1,4 +1,6 @@
 ---
+import HistoryTime from '@/components/engr/HistoryTime.astro';
+import {label} from '@engr/workflow/presentation';
 export const prerender = false;
 
 /** Read-only organisation register. Contractor accounts use their own scoped portal. */
@@ -43,7 +45,7 @@ if (allowed) {
   </div>
 
   {allowed && (status || pending || contractor) && <p class="engr-filterbar">
-    {pending ? 'Pending approvals' : status?.replaceAll('_', ' ')} {contractor && ' · selected contractor'}
+    {pending ? 'Pending approvals' : label(status??'')} {contractor && ' · selected contractor'}
     <a href="/costs">Clear scope</a>
   </p>}
   {
@@ -74,10 +76,10 @@ if (allowed) {
                   <a href={`/costs/${r.id}`}>{r.workOrderNo}</a>
                 </td>
                 <td>{r.contractorName}</td>
-                <td>{r.createdAt.slice(0, 10)}</td>
+                <td><HistoryTime at={r.createdAt}/></td>
                 <td>{formatMoneyMinor(r.totalMinor, r.currency)}</td>
                 <td>
-                  <span class="engr-status">{r.status}</span>
+                  <span class="engr-status">{label(r.status)}</span>
                 </td>
               </tr>
             ))}

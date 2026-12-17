@@ -1,4 +1,5 @@
 ---
+import {label,failure} from '@engr/workflow/presentation';
 export const prerender = false;
 
 /**
@@ -7,6 +8,8 @@ export const prerender = false;
  * 1; an engineering manager sees the decision form for the current level.
  * Segregation of duties is enforced server-side; the trail below is the record.
  */
+import { costEligibility } from '@engr/workflow/costState';
+import TaskSummary from '@/components/engr/TaskSummary.astro';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
@@ -46,7 +49,7 @@ if (allowed && (!cost || !canSee)) Astro.response.status = 404;
 
 const editable = cost != null && isOwner && (cost.status === 'DRAFT' || cost.status === 'RECALLED');
 const canSubmit =
-  editable && cost != null && cost.items.length > 0 && can(Astro.locals, 'cost.submit');
+  editable && cost != null && cost.items.length > 0 && cost.subtotalMinor>0 && can(Astro.locals, 'cost.submit');
 const canRecall =
   cost != null &&
   isOwner &&
@@ -63,6 +66,7 @@ const costId = cost?.id ?? '';
 const rows = cost
   ? Array.from({ length: Math.max(cost.items.length + 3, 6) }, (_, i) => cost.items[i] ?? null)
   : [];
+const eligibility=decideLevel && cost && canSee ? await costEligibility(await getDb(getEngrEnv(),Astro.locals),engr.orgId,cost.id,engr.userId) : null;
 ---
 
 <EngrLayout title="Work cost">
@@ -88,7 +92,7 @@ const rows = cost
   {
     errorCode && (
       <p class="engr-error" role="alert">
-        That action could not be completed. Refresh and try again.
+        {failure(errorCode,'Save a positive line item before submission. Only an independent approver can decide the current level.')}
       </p>
     )
   }
@@ -107,15 +111,16 @@ const rows = cost
       </p>
     ) : (
       <>
+        <TaskSummary kind="work_cost" id={cost.id} actionLink={canSubmit?'#submit-cost':editable && can(Astro.locals,'cost.create')?'#item_1_description':eligibility?.ok&&decideLevel===cost.currentLevel?'#cost-decide':undefined}/>
         <dl class="engr-detail">
           <dt>Status</dt>
           <dd>
-            <span class="engr-pill">{cost.status}</span>
+            <span class="engr-pill">{label(cost.status)}</span>
           </dd>
           <dt>Contractor</dt>
           <dd>{cost.contractorName}</dd>
           <dt>Basis</dt>
-          <dd>{cost.costingBasis}</dd>
+          <dd>{label(cost.costingBasis)}</dd>
           <dt>Subtotal</dt>
           <dd>{formatMoneyMinor(cost.subtotalMinor, cost.currency)}</dd>
           <dt>Mileage</dt>
@@ -124,7 +129,8 @@ const rows = cost
           <dd>{formatMoneyMinor(cost.totalMinor, cost.currency)}</dd>
         </dl>
 
-        {editable ? (
+         {editable && can(Astro.locals,'cost.create') && (!cost.items.length || cost.subtotalMinor<=0) && <p class="engr-notice">Save at least one item with a description, quantity and positive rate to enable submission. <a href="#item_1_description">Add cost item</a></p>}
+        {editable && can(Astro.locals,'cost.create') ? (
           <section class="engr-panel" aria-labelledby="cost-items">
             <h2 id="cost-items">Line items</h2>
             <form method="post" action={`/api/costs/${costId}/items`} class="engr-form">
@@ -216,7 +222,7 @@ const rows = cost
         {(canSubmit || canRecall) && (
           <div class="engr-actionbar">
             {canSubmit && (
-              <form method="post" action={`/api/costs/${costId}/submit`}>
+              <form id="submit-cost" method="post" action={`/api/costs/${costId}/submit`}>
                 <button type="submit" class="engr-btn engr-btn--primary">
                   Submit for approval
                 </button>
@@ -232,7 +238,8 @@ const rows = cost
           </div>
         )}
 
-        {decideLevel > 0 && (
+        {eligibility && (!eligibility.ok || decideLevel!==cost.currentLevel) && <p class="engr-notice">{eligibility.reason ?? 'The approval level has changed. Ask the administrator to check the approval history.'} Another eligible approver must review this record.</p>}
+        {decideLevel > 0 && eligibility?.ok && decideLevel===cost.currentLevel && (
           <section class="engr-panel" aria-labelledby="cost-decide">
             <h2 id="cost-decide">Engineering decision</h2>
             <form method="post" action={`/api/costs/${costId}/decision`} class="engr-form">
@@ -273,12 +280,12 @@ const rows = cost
           ) : (
             <ul data-engr-list class="engr-card__list">
               {cost.approvals.map((a) => (
-                <li data-fields={JSON.stringify({ Level: String(a.level), Approver: a.approverName ?? 'Unknown', Decision: a.decision })}>
+                <li data-fields={JSON.stringify({ Level: String(a.level), Approver: a.approverName ?? 'Unknown', Decision: label(a.decision) })}>
                   <span>
                     Level {a.level}, {a.approverName ?? 'Unknown'}
                   </span>
                   <span class="engr-card__muted">
-                    {a.decision}
+                    {label(a.decision)}
                     {a.comment ? `, ${a.comment}` : ''}
                   </span>
                 </li>

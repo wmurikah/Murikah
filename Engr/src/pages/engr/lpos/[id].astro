@@ -1,4 +1,5 @@
 ---
+import {label,failure} from '@engr/workflow/presentation';
 export const prerender = false;
 
 /**
@@ -6,6 +7,7 @@ export const prerender = false;
  * and submit drafts; managers approve, issue, cancel and close. The close is guarded
  * server-side: it only closes once every work order is closed or cancelled.
  */
+import TaskSummary from '@/components/engr/TaskSummary.astro';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
@@ -80,7 +82,7 @@ const canApprove =
   !!lpo.submittedAt &&
   !lpo.approvedAt &&
   (lpo.submittedBy ?? lpo.createdBy) !== engr.userId;
-const canIssue = can(Astro.locals, 'lpo.issue') && !!lpo?.approvedAt && !lpo.issuedAt;
+const canIssue = lpo?.status==='OPEN' && can(Astro.locals, 'lpo.issue') && !!lpo?.approvedAt && !lpo.issuedAt;
 const canClose = can(Astro.locals, 'lpo.close') && lpo?.status === 'IN_PROGRESS' && allDone;
 const canCancel =
   can(Astro.locals, 'lpo.cancel') && (lpo?.status === 'OPEN' || lpo?.status === 'IN_PROGRESS');
@@ -98,7 +100,7 @@ const canCancel =
   {
     errorCode && (
       <p class="engr-error" role="alert">
-        That action could not be completed. Refresh and try again.
+        {failure(errorCode,'Submit at least one work order and obtain independent approval before issue. Complete or cancel all work before closing.')}
       </p>
     )
   }
@@ -119,10 +121,17 @@ const canCancel =
       <p class="engr-empty">That LPO was not found in your organisation.</p>
     ) : (
       <>
+        <TaskSummary kind="lpo" id={lpo.id} actionLink={canSubmit||canApprove||canIssue||canClose?'#lpo-actions':canEdit?'#lpo-attach':'#lpo-wos'}/>
+        <ol class="engr-progress" aria-label="LPO progress">
+         {['Submit','Approve','Issue','Complete work','Close'].map((step,index)=>{
+          const current=!lpo.submittedAt?0:!lpo.approvedAt?1:!lpo.issuedAt?2:!allDone?3:lpo.status==='CLOSED'?5:4;
+          return <li aria-current={lpo.status!=='CANCELLED' && current===index?'step':undefined}>{index < current?'✓ ':''}{step}</li>
+         })}
+        </ol>
         <dl class="engr-detail">
           <dt>Status</dt>
           <dd>
-            <span class="engr-pill">{lpo.status}</span>
+            <span class="engr-pill">{label(lpo.status)}</span>
           </dd>
           <dt>Contractor</dt>
           <dd>{lpo.contractorName}</dd>
@@ -160,7 +169,7 @@ const canCancel =
                       </td>
                       <td>{w.stationName}</td>
                       <td>
-                        <span class="engr-status">{w.status}</span>
+                        <span class="engr-status">{label(w.status)}</span>
                       </td>
                     </tr>
                   ))}
@@ -267,7 +276,7 @@ const canCancel =
             <dl class="engr-detail">
               <dt>Status</dt>
               <dd>
-                <span class="engr-pill">{lpo.claim.status}</span>
+                <span class="engr-pill">{label(lpo.claim.status)}</span>
               </dd>
               <dt>Referenced to</dt>
               <dd>{lpo.claim.referencedStationName ?? 'Not set'}</dd>
@@ -279,6 +288,7 @@ const canCancel =
           )}
         </section>
 
+        <div id="lpo-actions"></div>
         {(canSubmit || canApprove || canIssue || canClose || canCancel) && (
           <section class="engr-panel" aria-labelledby="lpo-close">
             <h2 id="lpo-close">Actions</h2>

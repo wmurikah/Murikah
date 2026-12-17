@@ -1,4 +1,5 @@
 ---
+import {failure} from '@engr/workflow/presentation';
 export const prerender = false;
 
 /**
@@ -42,7 +43,7 @@ const closures = canClosure ? rows.filter((r) => r.status === 'WORK_DONE_PENDING
       <p class="engr-error" role="alert">
         {errorCode === 'arrival_unavailable'
           ? 'There is no pending arrival to confirm. The technician may still need to request it, or it has already been handled.'
-          : 'That action could not be completed. Refresh and try again.'}
+          : failure(errorCode,'Check that the technician requested confirmation at your location and that the order is still open.')}
       </p>
     )
   }

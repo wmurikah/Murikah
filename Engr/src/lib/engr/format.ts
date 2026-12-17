@@ -47,6 +47,7 @@ export function shortDate(iso: string | null | undefined): string {
   const when = new Date(iso);
   if (Number.isNaN(when.getTime())) return '';
   return new Intl.DateTimeFormat('en-KE', {
+    timeZone: 'Africa/Nairobi',
     day: 'numeric',
     month: 'short',
     year: 'numeric',

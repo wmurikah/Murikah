@@ -1,4 +1,5 @@
 ---
+import {label} from '@engr/workflow/presentation';
 export const prerender = false;
 
 /**
@@ -7,6 +8,7 @@ export const prerender = false;
  * gates on cost.create and cost.submit. The amount preview is client-side only;
  * the server recomputes the authoritative amount from distance and the rate.
  */
+import TaskSummary from '@/components/engr/TaskSummary.astro';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
@@ -88,10 +90,11 @@ const rateMajor = (rateMinor / 100).toFixed(2);
       </p>
     ) : (
       <>
+        <TaskSummary kind="lpo" id={lpo.id} />
         <dl class="engr-detail">
           <dt>Status</dt>
           <dd>
-            <span class="engr-pill">{lpo.status}</span>
+            <span class="engr-pill">{label(lpo.status)}</span>
           </dd>
           <dt>Base location</dt>
           <dd>{lpo.baseStationName ?? 'Not set'}</dd>
@@ -119,7 +122,7 @@ const rateMajor = (rateMinor / 100).toFixed(2);
                       </td>
                       <td>{w.stationName}</td>
                       <td>
-                        <span class="engr-status">{w.status}</span>
+                        <span class="engr-status">{label(w.status)}</span>
                       </td>
                     </tr>
                   ))}
@@ -135,7 +138,7 @@ const rateMajor = (rateMinor / 100).toFixed(2);
             <dl class="engr-detail">
               <dt>Status</dt>
               <dd>
-                <span class="engr-pill">{claim.status}</span>
+                <span class="engr-pill">{label(claim.status)}</span>
               </dd>
               <dt>Distance</dt>
               <dd>{claim.distanceKm} km</dd>

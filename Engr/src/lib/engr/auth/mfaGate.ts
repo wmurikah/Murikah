@@ -44,10 +44,10 @@ export function isSensitiveMutationPath(appPath: string, method: string): boolea
   if (method !== 'POST' && method !== 'PUT' && method !== 'PATCH' && method !== 'DELETE')
     return false;
   return (
-    /^\/api\/(?:admin\/(?:users|roles)|org\/switch|payments)$/.test(appPath) ||
+    /^\/api\/(?:admin\/(?:users|roles|workflow-alerts)|org\/switch|payments)$/.test(appPath) ||
     /^\/api\/payments\/[^/]+\/reverse$/.test(appPath) ||
-    /^\/api\/requests\/[^/]+\/(?:accept|reject|assign-contractor)$/.test(appPath) ||
-    /^\/api\/rfqs\/[^/]+\/(?:release|award|procurement-decision)$/.test(appPath) ||
+    /^\/api\/requests\/[^/]+\/(?:accept|reject|assign-contractor|engineer)$/.test(appPath) ||
+    /^\/api\/rfqs\/[^/]+\/(?:release|award|procurement-decision|remind)$/.test(appPath) ||
     /^\/api\/lpos\/[^/]+\/(?:approve|issue|cancel|close|mileage\/decision)$/.test(appPath) ||
     /^\/api\/(?:costs|bills)\/[^/]+\/decision$/.test(appPath) ||
     /^\/api\/workorders\/[^/]+\/cancel$/.test(appPath)

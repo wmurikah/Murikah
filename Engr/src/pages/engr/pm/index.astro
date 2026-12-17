@@ -1,10 +1,12 @@
 ---
+import {failure,label} from '@engr/workflow/presentation';
 export const prerender = false;
 
 /** PM schedules list. Viewing and each mutating action have separate gates. */
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
+import { scheduleMayActivate } from '@engr/workflow/makerChecker';
 import { listSchedules, type ScheduleListRow } from '@engr/repos/pm';
 import { shortDate } from '@engr/format';
 import { can } from '@engr/auth/rbac';
@@ -24,6 +26,7 @@ if (allowed) {
 ---
 
 <EngrLayout title="Preventive maintenance">
+  {Astro.url.searchParams.has("error") && <p class="engr-error" role="alert">{failure(Astro.url.searchParams.get('error'),'Open the schedule and check the location, contractor and independent activation requirements.')}</p>}
   <div class="engr-page-head">
     <div>
       <h1>Preventive maintenance</h1>
@@ -83,9 +86,10 @@ if (allowed) {
                 <td class="engr-num">{shortDate(r.nextDueDate) || 'Not set'}</td>
                 <td class="engr-col-lo">{r.isAutomated ? 'Yes' : 'No'}</td>
                 <td>
-                  <span class="engr-status">{r.status}</span>
+                  <span class="engr-status">{label(r.status)}</span>
                 </td>
                 <td>
+                  {r.status==='PAUSED' && <a href={`/pm/schedules/${r.id}`}>{r.problem ? 'Review setup' : 'Awaiting independent activation'}</a>}
                   {(canActivate || canArchive) && (
                     <form
                       method="post"
@@ -102,7 +106,7 @@ if (allowed) {
                         >
                           Pause
                         </button>
-                      ) : canActivate && r.status === 'PAUSED' ? (
+                      ) : canActivate && r.status === 'PAUSED' && !r.problem && scheduleMayActivate(engr.userId,r.createdBy) ? (
                         <button
                           type="submit"
                           name="action"

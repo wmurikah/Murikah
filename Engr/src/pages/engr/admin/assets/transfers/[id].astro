@@ -1,5 +1,8 @@
 ---
+import HistoryTime from '@/components/engr/HistoryTime.astro';
+import {label,failure} from '@engr/workflow/presentation';
 export const prerender = false;
+import TaskSummary from '@/components/engr/TaskSummary.astro';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getDb } from '@engr/db';
 import { getEngrEnv } from '@engr/env';
@@ -17,6 +20,7 @@ const errorCode = Astro.url.searchParams.get('error');
 let transfer: TransferRow | null = null;
 if (id) transfer = await getTransfer(await getDb(getEngrEnv(), Astro.locals), actor, id);
 if (!transfer) Astro.response.status = 404;
+const reviews=transfer?.status==='RECEIVED' && engr.perms.includes('pm.view') ? (await (await getDb(getEngrEnv(),Astro.locals)).execute({sql:`SELECT id,name FROM pm_schedules WHERE org_id=? AND asset_id=? AND status='PAUSED'`,args:[engr.orgId,transfer.assetId]})).rows:[];
 const actions = transfer ? availableTransferActions(actor, transfer) : [];
 ---
 
@@ -29,27 +33,32 @@ const actions = transfer ? availableTransferActions(actor, transfer) : [];
     <a href="/admin/assets/transfers" class="engr-btn engr-btn--secondary">All transfers</a>
   </div>
   {saved && <p class="engr-notice" role="status">Transfer action recorded.</p>}
-  {errorCode && <p class="engr-error" role="alert">Action could not be completed ({errorCode}). Check current state, permissions and physical details.</p>}
+  {errorCode && <p class="engr-error" role="alert">{failure(errorCode,'Check the serial number and condition. Resolve any open repair work before dispatch or receipt and use a different person to receive the asset.')}</p>}
   {!transfer ? <p class="engr-error" role="alert">Transfer was not found or cannot be viewed.</p> : (
     <>
-      <dl class="engr-detail">
+      <TaskSummary kind="asset_transfer" id={transfer.id} actionLink={actions.length?'#transfer-actions':undefined}/>
+        <dl class="engr-detail">
         <dt>Asset</dt><dd>{transfer.assetTag} - {transfer.assetName}</dd>
         <dt>Serial number</dt><dd>{transfer.assetSerial ?? 'Not recorded'}</dd>
-        <dt>From</dt><dd>{transfer.fromStation}</dd>
-        <dt>To</dt><dd>{transfer.toStation}</dd>
+        <dt>From</dt><dd>{transfer.fromStation} · {transfer.fromManager??"Manager not assigned"}</dd>
+        <dt>To</dt><dd>{transfer.toStation} · {transfer.toManager??"Manager not assigned"}</dd>
         <dt>Reason</dt><dd>{transfer.reason}</dd>
-        <dt>Status</dt><dd><span class="engr-pill">{transfer.status}</span></dd>
-        <dt>Requested</dt><dd>{transfer.requestedName} ({transfer.requestedAt.slice(0, 16)})</dd>
-        <dt>Approved at</dt><dd>{transfer.approvedAt ?? 'Pending'}</dd>
-        <dt>Dispatched at</dt><dd>{transfer.dispatchedAt ?? 'Pending'}</dd>
-        <dt>Received at</dt><dd>{transfer.receivedAt ?? 'Pending'}</dd>
+        <dt>Status</dt><dd><span class="engr-pill">{label(transfer.status)}</span></dd>
+        <dt>Requested</dt><dd>{transfer.requestedName} (<HistoryTime at={transfer.requestedAt}/>)</dd>
+        <dt>Approved at</dt><dd>{transfer.approvedAt?<HistoryTime at={transfer.approvedAt}/>:'Pending'}</dd>
+        <dt>Dispatched at</dt><dd>{transfer.dispatchedAt?<HistoryTime at={transfer.dispatchedAt}/>:'Pending'}</dd>
+        <dt>Received at</dt><dd>{transfer.receivedAt?<HistoryTime at={transfer.receivedAt}/>:'Pending'}</dd>
         {transfer.dispatchCondition && <><dt>Dispatch condition</dt><dd>{transfer.dispatchCondition}</dd></>}
         {transfer.receiptCondition && <><dt>Receiving condition</dt><dd>{transfer.receiptCondition}</dd></>}
         {transfer.resolutionReason && <><dt>Resolution</dt><dd>{transfer.resolutionReason}</dd></>}
       </dl>
+       {reviews.length>0 && <section class="engr-panel"><h2>Review paused maintenance</h2>
+       <p>Confirm the receiving location, contractor and due dates. Save each schedule for independent activation.</p>
+       {reviews.map(r=><p><a href={`/pm/schedules/${r.id}`}>Review and reactivate {String(r.name)}</a></p>)}</section>}
+       {transfer.status==='RECEIVED' && !engr.perms.includes('pm.view') && <p>Ask engineering to review any paused maintenance schedules for this asset.</p>}
       {actions.length > 0 && (
         <section class="engr-panel" style="margin-top:1rem">
-          <h2>Actions requiring confirmation</h2>
+          <h2 id="transfer-actions">Actions requiring confirmation</h2>
           {actions.map((action) => (
             <form method="post" action="/api/admin/asset-transfers" class="engr-form" style="margin-bottom:1rem">
               <input type="hidden" name="id" value={transfer.id} />

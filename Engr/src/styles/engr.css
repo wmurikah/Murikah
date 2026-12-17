@@ -2209,3 +2209,30 @@ a.engr-pipe__seg:hover {
     & td:first-child { font-weight: 600; }
   }
 }
+
+/* The same handoff pattern on phones, tablets and desktop. */
+.engr-handoff,.engr-targets {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));
+  gap:1rem;
+}
+.engr-handoff {
+  margin:1rem 0;
+  padding:1rem 1.25rem;
+  border:1px solid #d8d2c4;
+  border-inline-start:4px solid var(--engr-gold);
+  border-radius:.75rem;
+  background:#fffdf8;
+  overflow-wrap:anywhere;
+  align-items:start;
+}
+.engr-handoff .engr-card__label{display:block;margin:0 0 .35rem;color:#48566e;font-size:.8rem}
+.engr-progress{display:flex;gap:.6rem;flex-wrap:wrap;list-style:none;padding:0}
+.engr-progress li{padding:.6rem .85rem;border:1px solid #bab5aa;border-radius:.6rem}
+.engr-progress [aria-current=step]{background:var(--engr-navy);color:white}
+.engr-late{color:#99271b;font-weight:700}
+.engr-monitor{max-height:28rem;overflow:auto}
+.engr-monitor th{position:sticky;top:0;z-index:1;background:#eae4d8}
+#bottlenecks{margin-block:1rem}
+#bottlenecks .engr-actionbar{gap:1rem;margin-block:1rem}
+#bottlenecks a,.engr-handoff a:not(.engr-btn){text-decoration:underline}

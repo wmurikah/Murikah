@@ -5,6 +5,7 @@
  * when a due date moves.
  */
 import type { Client } from '@libsql/client/web';
+import { scheduleProblem } from '../workflow/maintenanceGate.ts';
 import { enqueue } from '../notify';
 import { staleStamps, eatDateString, systemClock } from '../time';
 import {
@@ -327,11 +328,11 @@ export async function setScheduleStatus(
     status === 'ACTIVE' ? 'PAUSED' : status === 'PAUSED' ? 'ACTIVE' : current.status;
   const now = new Date().toISOString();
   const res = await db.execute({
-    sql: `UPDATE pm_schedules
+    sql: `UPDATE pm_schedules AS s
              SET status = ?, updated_at = ?,
                  activated_by = CASE WHEN ? = 'ACTIVE' THEN ? ELSE activated_by END,
                  activated_at = CASE WHEN ? = 'ACTIVE' THEN ? ELSE activated_at END
-           WHERE id = ? AND org_id = ? AND status = ?`,
+           WHERE id = ? AND org_id = ? AND status = ? ${status==='ACTIVE'?`AND (${scheduleProblem()}) IS NULL`:''}`,
     args: [status, now, status, ctx.userId, status, now, id, ctx.orgId, allowedFrom],
   });
   if (res.rowsAffected === 0)
@@ -349,6 +350,8 @@ export async function setScheduleStatus(
 export interface ScheduleListRow {
   id: string;
   name: string;
+  createdBy: string | null;
+  problem: string | null;
   frequency: string;
   isAutomated: boolean;
   stationName: string | null;
@@ -359,11 +362,11 @@ export interface ScheduleListRow {
 
 export async function listSchedules(db: Client, orgId: string): Promise<ScheduleListRow[]> {
   const res = await db.execute({
-    sql: `SELECT ps.id, ps.name, ps.frequency, ps.is_automated, ps.next_due_date, ps.status,
+    sql: `SELECT ps.id, ps.created_by, (${scheduleProblem('ps')}) AS problem, ps.name, ps.frequency, ps.is_automated, ps.next_due_date, ps.status,
                  st.name AS station_name, c.name AS contractor_name
             FROM pm_schedules ps
             LEFT JOIN stations st ON st.id = ps.station_id
-            LEFT JOIN contractors c ON c.id = ps.assigned_contractor_id
+            LEFT JOIN contractors c ON c.id = ps.assigned_contractor_id AND c.org_id=ps.org_id
            WHERE ps.org_id = ?
         ORDER BY ps.status, ps.next_due_date`,
     args: [orgId],
@@ -371,6 +374,8 @@ export async function listSchedules(db: Client, orgId: string): Promise<Schedule
   return res.rows.map((row) => ({
     id: String(row.id),
     name: String(row.name),
+    createdBy: row.created_by==null?null:String(row.created_by),
+    problem: row.problem==null?null:String(row.problem),
     frequency: String(row.frequency),
     isAutomated: Number(row.is_automated) === 1,
     stationName: row.station_name == null ? null : String(row.station_name),
@@ -397,10 +402,10 @@ export async function getSchedule(
   id: string,
 ): Promise<ScheduleDetail | null> {
   const res = await db.execute({
-    sql: `SELECT ps.*, st.name AS station_name, c.name AS contractor_name
+    sql: `SELECT ps.*, (${scheduleProblem('ps')}) AS problem, st.name AS station_name, c.name AS contractor_name
             FROM pm_schedules ps
             LEFT JOIN stations st ON st.id = ps.station_id
-            LEFT JOIN contractors c ON c.id = ps.assigned_contractor_id
+            LEFT JOIN contractors c ON c.id = ps.assigned_contractor_id AND c.org_id=ps.org_id
            WHERE ps.id = ? AND ps.org_id = ? LIMIT 1`,
     args: [id, orgId],
   });
@@ -409,6 +414,8 @@ export async function getSchedule(
   return {
     id: String(row.id),
     name: String(row.name),
+    createdBy: row.created_by==null?null:String(row.created_by),
+    problem: row.problem==null?null:String(row.problem),
     frequency: String(row.frequency),
     isAutomated: Number(row.is_automated) === 1,
     stationName: row.station_name == null ? null : String(row.station_name),
@@ -459,7 +466,7 @@ export async function listUpcomingOccurrences(
   const res = await db.execute({
     sql: `SELECT o.id, o.due_date, o.status, o.notified_1m_at, o.notified_2w_at, s.name AS schedule_name
             FROM pm_occurrences o
-            JOIN pm_schedules s ON s.id = o.pm_schedule_id
+            JOIN pm_schedules s ON s.id = o.pm_schedule_id AND s.org_id=o.org_id
            WHERE ${where}
         ORDER BY o.due_date LIMIT ?`,
     args,
@@ -480,6 +487,7 @@ export interface ChecklistItem {
 }
 
 export interface OccurrenceDetail {
+  problem: string|null;
   id: string;
   dueDate: string;
   status: string;
@@ -500,11 +508,13 @@ export async function getOccurrence(
   const res = await db.execute({
     sql: `SELECT o.id, o.due_date, o.status, o.notified_1m_at, o.notified_2w_at,
                  s.id AS schedule_id, s.name AS schedule_name, s.checklist_template_id,
+                 CASE WHEN s.status <> 'ACTIVE' THEN 'Review and activate the schedule before allocation.'
+                      ELSE ${scheduleProblem()} END AS problem,
                  st.name AS station_name, c.name AS contractor_name
             FROM pm_occurrences o
-            JOIN pm_schedules s ON s.id = o.pm_schedule_id
+            JOIN pm_schedules s ON s.id = o.pm_schedule_id AND s.org_id=o.org_id
             LEFT JOIN stations st ON st.id = s.station_id
-            LEFT JOIN contractors c ON c.id = s.assigned_contractor_id
+            LEFT JOIN contractors c ON c.id = s.assigned_contractor_id AND c.org_id=s.org_id
            WHERE o.id = ? AND o.org_id = ? LIMIT 1`,
     args: [id, orgId],
   });
@@ -529,6 +539,7 @@ export async function getOccurrence(
     status: String(row.status),
     notified1mAt: row.notified_1m_at == null ? null : String(row.notified_1m_at),
     notified2wAt: row.notified_2w_at == null ? null : String(row.notified_2w_at),
+    problem: row.problem==null?null:String(row.problem),
     scheduleId: String(row.schedule_id),
     scheduleName: String(row.schedule_name),
     stationName: row.station_name == null ? null : String(row.station_name),

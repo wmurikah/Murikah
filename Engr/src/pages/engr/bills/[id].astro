@@ -1,4 +1,5 @@
 ---
+import {label,failure} from '@engr/workflow/presentation';
 export const prerender = false;
 
 /**
@@ -8,6 +9,8 @@ export const prerender = false;
  * server-side; the trail below is the record. Payments are recorded on the
  * payments screen.
  */
+import { billEligibility } from '@engr/workflow/billState';
+import TaskSummary from '@/components/engr/TaskSummary.astro';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
@@ -52,7 +55,7 @@ const canSee = bill != null && (!isContractor || isOwner);
 if (allowed && (!bill || !canSee)) Astro.response.status = 404;
 
 const billId = bill?.id ?? '';
-const canAttach = bill != null && isOwner && bill.status === 'DRAFT' && !bill.invoice;
+const canAttach = can(Astro.locals,'bill.create') && bill != null && isOwner && bill.status === 'DRAFT' && !bill.invoice;
 const canSubmit =
   bill != null &&
   isOwner &&
@@ -68,6 +71,7 @@ const decideLevel =
       : bill?.status === 'PENDING_L3_FC' && canFinance
         ? 3
         : 0;
+const eligibility=decideLevel && bill && canSee ? await billEligibility(await getDb(getEngrEnv(),Astro.locals),engr.orgId,bill.id,engr.userId) : null;
 ---
 
 <EngrLayout title="Bill">
@@ -93,7 +97,7 @@ const decideLevel =
   {
     errorCode && (
       <p class="engr-error" role="alert">
-        That action could not be completed. Refresh and try again.
+        {failure(errorCode,'Check the approved costs, original invoice and current approval level. A used cost cannot be billed again.')}
       </p>
     )
   }
@@ -123,10 +127,11 @@ const decideLevel =
       </p>
     ) : (
       <>
+        <TaskSummary kind="bill" id={bill.id} actionLink={bill.status==='APPROVED_READY_FOR_PAYMENT'&&can(Astro.locals,'payment.record')?'/payments?focus='+bill.id:eligibility?.ok&&decideLevel===bill.currentLevel?'#bill-decide':canSubmit?'#submit-bill':canAttach&&bill.costs.length&&bill.invoiceRequired?'#invoice-no':canAttach&&billable.length?'#attach-cost':undefined}/>
         <dl class="engr-detail">
           <dt>Status</dt>
           <dd>
-            <span class="engr-pill">{bill.status}</span>
+            <span class="engr-pill">{label(bill.status)}</span>
           </dd>
           <dt>Contractor</dt>
           <dd>{bill.contractorName}</dd>
@@ -147,6 +152,14 @@ const decideLevel =
               : 'Not recorded'}
           </dd>
         </dl>
+         {isOwner && bill.status==='DRAFT' && <section class="engr-panel">
+          <h2>Submission checklist</h2>
+          <ol>
+            <li>{bill.costs.length ? 'Approved costs attached' : canAttach && billable.length ? <a href="#attach-cost">Attach an approved cost</a> : <a href="/contractor/costs">Review costs awaiting approval or raise a cost</a>}</li>
+            <li>{bill.invoice ? 'Invoice recorded' : !bill.invoiceRequired ? 'Invoice optional' : !canAttach ? 'Ask a bill creator to attach the invoice.' : bill.costs.length ? <a href="#invoice-no">Add the required invoice and original PDF</a> : 'Attach approved costs to unlock invoice upload.'}</li>
+            <li>{canSubmit ? <a href="#submit-bill">Ready to submit</a> : can(Astro.locals,'bill.submit') ? 'Complete the steps above before submitting.' : 'Ask a contractor user with submission rights to submit.'}</li>
+          </ol>
+        </section>}
         {bill.invoiceRequired && !bill.invoice && (
           <p class="engr-notice">
             This bill needs the contractor invoice before it can be submitted.
@@ -169,7 +182,7 @@ const decideLevel =
           </section>
         )}
 
-        {isOwner && bill.status === 'DRAFT' && !bill.invoice && bill.costs.length > 0 && (
+        {canAttach && bill.costs.length > 0 && (
           <section class="engr-panel" style="margin-top:0.75rem">
             <h2>Add contractor invoice</h2>
             <p>
@@ -286,7 +299,7 @@ const decideLevel =
             </form>
           )}
           {canSubmit && (
-            <form
+            <form id="submit-bill"
               method="post"
               action={`/api/bills/${billId}/submit`}
               class="engr-actionbar"
@@ -299,7 +312,8 @@ const decideLevel =
           )}
         </section>
 
-        {decideLevel > 0 && (
+        {eligibility && (!eligibility.ok || decideLevel!==bill.currentLevel) && <p class="engr-notice">{eligibility.reason ?? 'The approval level has changed. Ask the administrator to check the approval history.'} Another eligible approver must review this record.</p>}
+        {decideLevel > 0 && eligibility?.ok && decideLevel===bill.currentLevel && (
           <section class="engr-panel" aria-labelledby="bill-decide">
             <h2 id="bill-decide">
               {decideLevel === 3 ? 'Finance decision' : 'Engineering decision'}
@@ -342,12 +356,12 @@ const decideLevel =
           ) : (
             <ul data-engr-list class="engr-card__list">
               {bill.approvals.map((a) => (
-                <li data-fields={JSON.stringify({ Level: String(a.level), Approver: a.approverName ?? 'Unknown', Decision: a.decision })}>
+                <li data-fields={JSON.stringify({ Level: String(a.level), Approver: a.approverName ?? 'Unknown', Decision: label(a.decision) })}>
                   <span>
                     Level {a.level}, {a.approverName ?? 'Unknown'}
                   </span>
                   <span class="engr-card__muted">
-                    {a.decision}
+                    {label(a.decision)}
                     {a.comment ? `, ${a.comment}` : ''}
                   </span>
                 </li>
@@ -361,12 +375,12 @@ const decideLevel =
             <h2 id="bill-payments">Payments</h2>
             <ul data-engr-list class="engr-card__list">
               {bill.payments.map((p) => (
-                <li data-fields={JSON.stringify({ Amount: formatMoneyMinor(p.amountMinor, p.currency), Method: p.method ?? 'Not set', Status: p.status })}>
+                <li data-fields={JSON.stringify({ Amount: formatMoneyMinor(p.amountMinor, p.currency), Method: p.method ?? 'Not set', Status: label(p.status) })}>
                   <span>
                     {formatMoneyMinor(p.amountMinor, p.currency)}
                     {p.method ? `, ${p.method}` : ''}
                   </span>
-                  <span class="engr-card__muted">{p.status}</span>
+                  <span class="engr-card__muted">{label(p.status)}</span>
                 </li>
               ))}
             </ul>

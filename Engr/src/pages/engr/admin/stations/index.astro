@@ -1,4 +1,5 @@
 ---
+import {label} from '@engr/workflow/presentation';
 export const prerender = false;
 
 /** Stations list. Gate: stations.view; create/edit gates on stations.manage. */
@@ -96,7 +97,7 @@ if (allowed) {
                 <td>{r.managerName ?? 'Not set'}</td>
                 <td>{r.isBase ? 'Yes' : 'No'}</td>
                 <td>
-                  <span class="engr-status">{r.status}</span>
+                  <span class="engr-status">{label(r.status)}</span>
                 </td>
               </tr>
             ))}

@@ -113,7 +113,7 @@ async function costSubmitter(
   const res = await db.execute({
     sql: `SELECT actor_user_id FROM audit_logs
            WHERE org_id = ? AND entity_type = 'work_cost' AND entity_id = ? AND action = 'cost.submit'
-        ORDER BY created_at DESC LIMIT 1`,
+        ORDER BY created_at DESC,rowid DESC LIMIT 1`,
     args: [orgId, costId],
   });
   const row = res.rows[0];
@@ -197,7 +197,7 @@ async function mileageToFold(
   if (!lpoId) return 0;
   const claim = await tx.execute({
     sql: `SELECT amount_minor FROM mileage_claims
-           WHERE org_id = ? AND lpo_id = ? AND status = 'APPROVED' ORDER BY created_at DESC LIMIT 1`,
+           WHERE org_id = ? AND lpo_id = ? AND status = 'APPROVED' ORDER BY created_at DESC,rowid DESC LIMIT 1`,
     args: [orgId, lpoId],
   });
   if (!claim.rows[0]) return 0;
@@ -398,6 +398,16 @@ export async function recallCost(
   }
 }
 
+export async function costEligibility(db:SqlExecutor,orgId:string,costId:string,userId:string){
+  const submitter = await costSubmitter(db, orgId, costId);
+  const priors = await priorCostApprovers(db, orgId, costId);
+  return checkApprover({
+    actorId: userId,
+    submitterId: submitter,
+    priorApproverIds: priors,
+  });
+}
+
 export async function decideCost(
   db: Client,
   ctx: { orgId: string; userId: string },
@@ -414,13 +424,7 @@ export async function decideCost(
     return { ok: false, code: 'conflict', message: 'This cost is not awaiting that level.' };
   }
 
-  const submitter = await costSubmitter(db, orgId, costId);
-  const priors = await priorCostApprovers(db, orgId, costId);
-  const sod = checkApprover({
-    actorId: ctx.userId,
-    submitterId: submitter,
-    priorApproverIds: priors,
-  });
+  const sod = await costEligibility(db,orgId,costId,ctx.userId);
   if (!sod.ok)
     return { ok: false, code: 'forbidden', message: sod.reason ?? 'Segregation of duties.' };
 

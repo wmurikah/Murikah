@@ -3,6 +3,7 @@ import { getEngrEnv } from './lib/engr/env';
 import { getDeliveryEnv } from './lib/engr/notify/env';
 import { getDb } from './lib/engr/db';
 import { runDispatch } from './lib/engr/notify/dispatch';
+import { scanWorkflowAlerts } from './lib/engr/workflow/alerts';
 import { runPmScan } from './lib/engr/workflow/pmScan';
 import { systemClock } from './lib/engr/time';
 import { loginEndpointRedirect } from './lib/engr/routing';
@@ -84,6 +85,13 @@ export default {
           const delivery = getDeliveryEnv();
           if (controller.cron === DAILY_PM_CRON) {
             await runPmScan(db, delivery, systemClock, { orgLimit: 50, scheduleLimit: 200 });
+          }
+          if (controller.cron !== DAILY_PM_CRON) {
+            try {
+              await scanWorkflowAlerts(db);
+            } catch (error) {
+              console.error('[engr.alerts] scan failed', error);
+            }
           }
           await runDispatch(db, delivery, systemClock, { limit: 200 });
         } catch (err) {

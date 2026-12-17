@@ -1,4 +1,5 @@
 ---
+import {failure} from '@engr/workflow/presentation';
 export const prerender = false;
 
 /**
@@ -12,6 +13,7 @@ import { getDb } from '@engr/db';
 import { listInApp, type InAppRow } from '@engr/repos/notifications';
 import { workOrderPath } from '@engr/workOrderPath';
 import { actorDataScope } from '@engr/auth/dataScope';
+import {kinds,modules} from '@engr/workflow/monitor';
 import { relativeAge } from '@engr/format';
 
 const engr = Astro.locals.engr;
@@ -30,6 +32,15 @@ for (const row of rows) {
   threads.set(key, thread);
 }
 const scope = actorDataScope(engr.roles);
+function destination(row:InAppRow){
+ const kind=kinds.find(k=>k===row.entityType);
+ if(!kind || !row.entityId || kind==='work_order')return null;
+ const id=encodeURIComponent(row.entityId);
+ if(scope==='contractor' && kind==='rfq' && engr!.perms.includes('quotes.view'))return '/contractor/rfqs/'+id;
+ if(!engr!.perms.includes(modules[kind][1]) && !(kind==='asset_transfer'&&engr!.perms.some(p=>p.startsWith('assets.transfer.'))))return null;
+ if(scope==='contractor' && kind==='lpo')return '/contractor/lpos/'+id;
+ return modules[kind][2]+id;
+}
 const isUnread = (r: InAppRow): boolean => r.status === 'QUEUED' || r.status === 'SENT';
 ---
 
@@ -44,7 +55,7 @@ const isUnread = (r: InAppRow): boolean => r.status === 'QUEUED' || r.status ===
   {
     errorCode && (
       <p class="engr-error" role="alert">
-        That action could not be completed. Refresh and try again.
+        {failure(errorCode,'Open your own inbox and check whether the message has already been marked read.')}
       </p>
     )
   }
@@ -90,6 +101,7 @@ const isUnread = (r: InAppRow): boolean => r.status === 'QUEUED' || r.status ===
                     ))}
                   </div>
                 </details>
+                {destination(latest) && <a class="engr-record-link" href={destination(latest)!}>Open related record</a>}
                 {latest.entityType === 'work_order' &&
                   latest.entityId &&
                   engr.perms.includes('workorder.view') && (

@@ -1,4 +1,6 @@
 ---
+import HistoryTime from '@/components/engr/HistoryTime.astro';
+import {label} from '@engr/workflow/presentation';
 export const prerender = false;
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getDb } from '@engr/db';
@@ -41,11 +43,12 @@ if (allowed) rows = await listTransfers(await getDb(getEngrEnv(), Astro.locals),
           {rows.map((r) => (
             <tr>
               <td><a href={`/admin/assets/transfers/${r.id}`}>{r.assetTag} - {r.assetName}</a></td>
-              <td>{r.fromStation}</td>
-              <td>{r.toStation}</td>
-              <td><time datetime={r.requestedAt}>{r.requestedAt.slice(0, 10)}</time></td>
-              <td><span class="engr-status">{r.status}</span></td>
+              <td>{r.fromStation}<br/>{r.fromManager??"Manager not assigned"}</td>
+              <td>{r.toStation}<br/>{r.toManager??"Manager not assigned"}</td>
+              <td><HistoryTime at={r.requestedAt}/></td>
+              <td><span class="engr-status">{label(r.status)}</span></td>
               <td>
+                <div>{r.status==='REQUESTED'?'Independent manager approval':r.status==='APPROVED'?'Source location dispatch':r.status==='DISPATCHED'?'Receiving location confirmation':''}</div>
                 {availableTransferActions(actor, r).length
                   ? <a href={`/admin/assets/transfers/${r.id}`}>Review / act</a>
                   : <a href={`/admin/assets/transfers/${r.id}`}>View history</a>}

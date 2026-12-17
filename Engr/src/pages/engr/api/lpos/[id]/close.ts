@@ -1,3 +1,4 @@
+import { causeCode } from '@engr/workflow/presentation';
 export const prerender = false;
 
 /**
@@ -37,5 +38,5 @@ export const POST: APIRoute = async ({ request, locals, params }) => {
   const status = result.code === 'not_found' ? 404 : result.code === 'conflict' ? 409 : 422;
   return wantsJson(request)
     ? jsonResponse({ ok: false, error: result.code, message: result.message }, status)
-    : redirectResponse(request, back, `error=${result.code}`);
+    : redirectResponse(request, back, `error=${causeCode(result)}`);
 };

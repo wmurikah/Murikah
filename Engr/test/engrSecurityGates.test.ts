@@ -185,6 +185,9 @@ test('every consequential mutation route invokes the fresh-MFA endpoint guard', 
   }
   for (const path of [
     '/api/lpos/123/approve',
+    '/api/admin/workflow-alerts',
+    '/api/requests/123/engineer',
+    '/api/rfqs/123/remind',
     '/api/rfqs/123/award',
     '/api/rfqs/123/procurement-decision',
     '/api/bills/123/decision',
@@ -261,6 +264,7 @@ async function loadMutationRoute(path: string): Promise<(context: object) => Pro
     `data:text/javascript,${encodeURIComponent(source).replaceAll("'", '%27')}`;
   const files = join(import.meta.dirname, '../src');
   const modules: Record<string, string> = {
+    '@engr/workflow/presentation': pathToFileURL(join(files, 'lib/engr/workflow/presentation.ts')).href,
     '@engr/auth/sensitiveAction': pathToFileURL(join(files, 'lib/engr/auth/sensitiveAction.ts'))
       .href,
     '@engr/env': stub(
