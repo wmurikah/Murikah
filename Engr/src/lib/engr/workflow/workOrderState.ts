@@ -385,11 +385,30 @@ async function runSideEffects(
   orgId: string,
 ): Promise<SideResult> {
   switch (action) {
+    case 'cancel':
     case 'contractor_reject': {
+      // The order changed inside this transaction. Release only its own parent,
+      // and only if no other order still covers the work.
       if (core.requestId) {
         await tx.execute({
-          sql: `UPDATE service_requests SET status = 'ACCEPTED', updated_at = ? WHERE id = ? AND org_id = ?`,
+          sql: `UPDATE service_requests SET status = 'ACCEPTED', updated_at = ?
+                 WHERE id = ? AND org_id = ? AND deleted_at IS NULL AND status = 'ASSIGNED'
+                   AND NOT EXISTS (SELECT 1 FROM work_orders w
+                     WHERE w.org_id=service_requests.org_id AND w.request_id=service_requests.id
+                       AND w.deleted_at IS NULL AND w.status NOT IN ('CANCELLED','CONTRACTOR_REJECTED'))`,
           args: [now, core.requestId, orgId],
+        });
+      }
+      if (core.pmOccurrenceId) {
+        await tx.execute({
+          sql: `UPDATE pm_occurrences SET status = CASE
+                    WHEN notified_2w_at IS NOT NULL THEN 'NOTIFIED_2W'
+                    WHEN notified_1m_at IS NOT NULL THEN 'NOTIFIED_1M' ELSE 'SCHEDULED' END, updated_at = ?
+                 WHERE id = ? AND org_id = ? AND status = 'WORK_ORDER_CREATED'
+                   AND NOT EXISTS (SELECT 1 FROM work_orders w
+                     WHERE w.org_id=pm_occurrences.org_id AND w.pm_occurrence_id=pm_occurrences.id
+                       AND w.deleted_at IS NULL AND w.status NOT IN ('CANCELLED','CONTRACTOR_REJECTED'))`,
+          args: [now, core.pmOccurrenceId, orgId],
         });
       }
       return { ok: true };

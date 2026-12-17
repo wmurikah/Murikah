@@ -1,6 +1,10 @@
 ---
 export const prerender = false;
 
+import Bottlenecks from '@/components/engr/Bottlenecks.astro';
+import TaskSummary from '@/components/engr/TaskSummary.astro';
+import { actorDataScope } from '@engr/auth/dataScope';
+import { can } from '@engr/auth/rbac';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getDb } from '@engr/db';
 import { getEngrEnv } from '@engr/env';
@@ -10,29 +14,86 @@ import { getPendingActions } from '@engr/repos/navigationPending';
 const actor = Astro.locals.engr;
 if (!actor) return Astro.redirect('/login');
 Astro.response.headers.set('Cache-Control', 'private, no-store');
-const db = await getDb(getEngrEnv(), Astro.locals);
-const actions = await getPendingActions(db, actor, eatDateString(new Date()));
+const orgScope = actorDataScope(actor.roles) === 'org';
+const mayMonitor =
+  orgScope &&
+  can(Astro.locals, 'reports.view') &&
+  actor.roles.some((role) =>
+    ['ENGINEERING_MANAGER', 'ADMIN', 'OWNER', 'FINANCIAL_CONTROLLER'].includes(role),
+  );
+const operations = mayMonitor && Astro.url.searchParams.get('view') === 'operations';
+const actions = operations
+  ? []
+  : await getPendingActions(
+      await getDb(getEngrEnv(), Astro.locals),
+      actor,
+      eatDateString(new Date()),
+    );
+const payments = actions.filter((a) => a.key === 'payments').length;
 ---
 
 <EngrLayout title="Needs my action">
   <div class="engr-page-head">
     <div>
       <h1>Needs my action</h1>
-      <p class="engr-lead">Open a record to review it or take the next step.</p>
+      <p class="engr-lead">
+        {
+          operations
+            ? 'Review outstanding work across your departments.'
+            : 'Open a record to review it or take the next step.'
+        }
+      </p>
     </div>
   </div>
   {
-    actions.length ? (
+    mayMonitor && (
+      <nav aria-label="Action views" class="engr-toggle action-views">
+        <a href="/actions" aria-current={!operations ? 'page' : undefined}>
+          My tasks
+        </a>
+        <a href="/actions?view=operations" aria-current={operations ? 'page' : undefined}>
+          Operational bottlenecks
+        </a>
+      </nav>
+    )
+  }
+  {
+    !operations && orgScope && can(Astro.locals, 'payment.record') && (
+      <p>
+        <a class="engr-link" href="/payments">
+          Ready for you to record payment ({payments})
+        </a>
+      </p>
+    )
+  }
+  {
+    operations ? (
+      <Bottlenecks />
+    ) : actions.length ? (
       <div data-register data-engr-list class="action-list">
-        {actions.map(({ action, label, href }) => (
-          <a
-            href={href}
-            data-fields={JSON.stringify({ Action: action, Record: label })}
+        {actions.map(({ action, label, href, task, kind, id }) => (
+          <div
+            data-fields={JSON.stringify({
+              Action: action,
+              Record: label,
+              Status: task?.status,
+              Owner: task?.owner,
+              'Next action': task?.action,
+              Escalation: task?.escalation,
+            })}
             class="engr-card"
           >
-            <strong>{label}</strong>
-            <span>{action} →</span>
-          </a>
+            <a class="engr-record-link" href={href}>
+              {label}
+            </a>
+            {task ? (
+              <TaskSummary kind={kind} id={id} item={task} actionLink={href} button={action} />
+            ) : (
+              <p>
+                Step changed. <a href={href}>Review current record</a>
+              </p>
+            )}
+          </div>
         ))}
       </div>
     ) : (
@@ -47,21 +108,13 @@ const actions = await getPendingActions(db, actor, eatDateString(new Date()));
     gap: 0.5rem;
     max-width: 54rem;
   }
-  a.engr-card {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 0.25rem 1rem;
-    padding: 0.9rem 1rem;
-    overflow-wrap: anywhere;
-    color: var(--color-ink);
-    text-decoration: none;
+  .action-list :global(.engr-handoff) {
+    margin-bottom: 0;
   }
-  a.engr-card span {
+  .action-views a {
+    min-height: 2.75rem;
+  }
+  .action-views a:hover {
     text-decoration: underline;
-    text-underline-offset: 0.2em;
-  }
-  a.engr-card:hover {
-    border-color: currentColor;
   }
 </style>

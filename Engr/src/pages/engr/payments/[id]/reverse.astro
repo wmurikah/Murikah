@@ -1,4 +1,5 @@
 ---
+import TaskSummary from '@/components/engr/TaskSummary.astro';
 export const prerender = false;
 
 import EngrLayout from '@/layouts/EngrLayout.astro';
@@ -86,7 +87,12 @@ const errorCode = Astro.url.searchParams.get('error');
             : 'The bill will keep its current status.'}{' '}
           This changes the payment record only. No funds will move.
         </p>
-        <form class="engr-form" method="post" action={`/api/payments/${review.paymentId}/reverse`}>
+        <TaskSummary item={{
+          status: 'Payment recorded', owner: 'Authorised finance user',
+          action: 'Check the balance and consequences before deciding whether to reverse.',
+          due: null, escalation: 'Finance management',
+        }} actionLink="#reversal-decision" button="Review decision"/>
+        <form id="reversal-decision" class="engr-form" method="post"  action={`/api/payments/${review.paymentId}/reverse`}>
           <input type="hidden" name="reviewKey" value={review.reviewKey} />
           <div class="engr-field">
             <label for="reason">Reason for reversal</label>

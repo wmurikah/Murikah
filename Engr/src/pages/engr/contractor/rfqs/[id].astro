@@ -9,7 +9,8 @@ export const prerender = false;
  * authoritative total from the same rows on submit. A contractor sees only their
  * own quote, never a competitor's.
  */
-import {dueTime,slaText} from '@engr/workflow/presentation';
+import { invitationStep } from '@engr/workflow/monitor';
+import TaskSummary from '@/components/engr/TaskSummary.astro';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
@@ -90,8 +91,8 @@ const rows = [1, 2, 3, 4, 5, 6];
       <p class="engr-empty">That RFQ was not found among your invitations.</p>
     ) : (
       <>
-         {canQuote && <section class="engr-handoff"><div><strong>Contractor response</strong><p>Submit your quotation or decline the invitation.</p></div>
-         <div>Deadline · {rfq.dueDate?rfq.dueDate.slice(0,10)+' EAT':'No deadline set'}<br/>{slaText(dueTime(rfq.dueDate))}</div><div>Escalate to the engineering manager.</div></section>}
+         {canQuote && <TaskSummary item={invitationStep(rfq.dueDate)}
+           actionLink="#quote-form-head" button="Respond to RFQ"/>}
         <dl class="engr-detail">
           <dt>Status</dt>
           <dd>

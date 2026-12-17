@@ -101,7 +101,12 @@ async function enqueuePmReminder(
   subject: string,
   body: string,
 ): Promise<void> {
-  if (recipients.contractorId) {
+  const declined = recipients.contractorId && (await db.execute({
+    sql: `SELECT 1 FROM work_orders WHERE org_id=? AND pm_occurrence_id=? AND contractor_id=?
+            AND status='CONTRACTOR_REJECTED' AND deleted_at IS NULL LIMIT 1`,
+    args: [orgId, occurrenceId, recipients.contractorId],
+  })).rows.length;
+  if (recipients.contractorId && !declined) {
     await enqueue(db, orgId, {
       recipientType: 'contractor',
       recipientId: recipients.contractorId,
@@ -154,8 +159,9 @@ export async function evaluateOccurrence(
     try {
       const stamp = await tx.execute({
         sql: `UPDATE pm_occurrences SET notified_1m_at = ?, status = 'NOTIFIED_1M', updated_at = ?
-               WHERE id = ? AND org_id = ? AND notified_1m_at IS NULL`,
-        args: [nowIso, nowIso, occ.id, orgId],
+               WHERE id = ? AND org_id = ? AND notified_1m_at IS NULL
+                 AND status IN ('SCHEDULED','NOTIFIED_2W') AND due_date = ?`,
+        args: [nowIso, nowIso, occ.id, orgId, occ.dueDate],
       });
       if (stamp.rowsAffected === 1) {
         await enqueuePmReminder(
@@ -181,8 +187,9 @@ export async function evaluateOccurrence(
     try {
       const stamp = await tx.execute({
         sql: `UPDATE pm_occurrences SET notified_2w_at = ?, status = 'NOTIFIED_2W', updated_at = ?
-               WHERE id = ? AND org_id = ? AND notified_2w_at IS NULL`,
-        args: [nowIso, nowIso, occ.id, orgId],
+               WHERE id = ? AND org_id = ? AND notified_2w_at IS NULL
+                 AND status IN ('SCHEDULED','NOTIFIED_1M') AND due_date = ?`,
+        args: [nowIso, nowIso, occ.id, orgId, occ.dueDate],
       });
       if (stamp.rowsAffected === 1) {
         await enqueuePmReminder(
@@ -208,8 +215,8 @@ export async function evaluateOccurrence(
     try {
       const stamp = await tx.execute({
         sql: `UPDATE pm_occurrences SET status = 'MISSED', updated_at = ?
-               WHERE id = ? AND org_id = ? AND status IN ('SCHEDULED', 'NOTIFIED_1M', 'NOTIFIED_2W')`,
-        args: [nowIso, occ.id, orgId],
+               WHERE id = ? AND org_id = ? AND due_date = ? AND status IN ('SCHEDULED', 'NOTIFIED_1M', 'NOTIFIED_2W')`,
+        args: [nowIso, occ.id, orgId, occ.dueDate],
       });
       if (stamp.rowsAffected === 1) {
         await enqueuePmReminder(

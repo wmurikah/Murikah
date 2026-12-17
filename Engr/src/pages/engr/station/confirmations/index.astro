@@ -9,6 +9,8 @@ export const prerender = false;
  */
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getEngrEnv } from '@engr/env';
+import TaskSummary from '@/components/engr/TaskSummary.astro';
+import { queueTasks, type Task } from '@engr/workflow/monitor';
 import { getDb } from '@engr/db';
 import { listForStationManager, type WorkOrderListRow } from '@engr/repos/workOrders';
 import { can } from '@engr/auth/rbac';
@@ -22,9 +24,13 @@ const allowed = can(Astro.locals, 'workorder.view') && (canArrival || canClosure
 const errorCode = Astro.url.searchParams.get('error');
 
 let rows: WorkOrderListRow[] = [];
+let tasks = new Map<string, Task>();
 if (allowed) {
   const db = await getDb(getEngrEnv(), Astro.locals);
   rows = await listForStationManager(db, engr.orgId, engr.userId);
+  tasks = await queueTasks(db, engr.orgId, rows
+    .filter(r => (canArrival && r.arrivalPending) || (canClosure && r.status === 'WORK_DONE_PENDING_CONFIRM'))
+    .map(r => ({kind: 'work_order', id: r.id})));
 }
 const arrivals = canArrival ? rows.filter((r) => r.arrivalPending) : [];
 const closures = canClosure ? rows.filter((r) => r.status === 'WORK_DONE_PENDING_CONFIRM') : [];
@@ -67,6 +73,9 @@ const closures = canClosure ? rows.filter((r) => r.status === 'WORK_DONE_PENDING
                 {arrivals.map((r) => (
                   <div data-fields={JSON.stringify({ 'Work order': r.woNo, Location: r.stationName, Technician: r.technicianName ?? 'Unassigned' })} class="engr-card">
                     <p class="engr-card__label">{r.woNo}</p>
+                    {tasks.has('work_order:'+r.id) && <TaskSummary kind="work_order" id={r.id} item={tasks.get('work_order:'+r.id)}
+                      actionLink={r.arrivalPending ? `#confirm-${r.id}` : `/workorders/${r.id}#review-work`}
+                      button={r.arrivalPending ? 'Review arrival' : 'Review work'}/>}
                     <p class="engr-meta">
                       <span>
                         Location <strong>{r.stationName}</strong>
@@ -75,7 +84,7 @@ const closures = canClosure ? rows.filter((r) => r.status === 'WORK_DONE_PENDING
                         Technician <strong>{r.technicianName ?? 'Unassigned'}</strong>
                       </span>
                     </p>
-                    <form
+                    <form id={`confirm-${r.id}`}
                       method="post"
                       action={`/api/workorders/${r.id}/confirm-arrival`}
                       class="engr-actionbar"
@@ -104,6 +113,9 @@ const closures = canClosure ? rows.filter((r) => r.status === 'WORK_DONE_PENDING
                 {closures.map((r) => (
                   <div data-fields={JSON.stringify({ 'Work order': r.woNo, Location: r.stationName, Technician: r.technicianName ?? 'Unassigned' })} class="engr-card">
                     <p class="engr-card__label">{r.woNo}</p>
+                    {tasks.has('work_order:'+r.id) && <TaskSummary kind="work_order" id={r.id} item={tasks.get('work_order:'+r.id)}
+                      actionLink={r.arrivalPending ? `#confirm-${r.id}` : `/workorders/${r.id}#review-work`}
+                      button={r.arrivalPending ? 'Review arrival' : 'Review work'}/>}
                     <p class="engr-meta">
                       <span>
                         Location <strong>{r.stationName}</strong>
@@ -113,7 +125,7 @@ const closures = canClosure ? rows.filter((r) => r.status === 'WORK_DONE_PENDING
                       </span>
                     </p>
                     <p>{r.scope ?? 'Work order'}</p>
-                    <a href={`/workorders/${r.id}#review-work`} class="engr-btn engr-btn--primary">Review work</a>
+                    {!tasks.has('work_order:'+r.id) && <a href={`/workorders/${r.id}#review-work`} class="engr-btn engr-btn--primary">Review work</a>}
                   </div>
                 ))}
               </div>

@@ -1,4 +1,5 @@
 ---
+import TaskSummary from '@/components/engr/TaskSummary.astro';
 import HistoryTime from '@/components/engr/HistoryTime.astro';
 import {label} from '@engr/workflow/presentation';
 export const prerender = false;
@@ -110,7 +111,14 @@ for (const row of deliveryRows) {
                         latestEventByNotification.get(row.notificationId) === row.id &&
                         retryable.has(row.notificationId) ? (
                           <form method="post" action={`/api/notifications/${row.notificationId}/retry`}>
-                            <button type="submit" class="engr-btn engr-btn--secondary">Retry</button>
+                            <details class="retry-step">
+                              <summary>Review failed delivery</summary>
+                              <TaskSummary item={{status:'Delivery failed', owner:'Notification operator',
+                                action:'Check the recipient and failure reason before retrying.', due:null,
+                                escalation:'Organisation administrator'}}
+                                actionLink={`#retry-${row.id}`} button="Review retry" />
+                            </details>
+                            <button id={`retry-${row.id}`} type="submit" class="engr-btn engr-btn--secondary">Retry</button>
                           </form>
                         ) : row.currentStatus === 'FAILED' && row.status === 'FAILED' &&
                            (row.templateKey === 'auth.invitation' || row.templateKey === 'auth.password.reset') ? (
@@ -154,3 +162,8 @@ for (const row of deliveryRows) {
     </div>
   )}
 </EngrLayout>
+
+<style>
+  .retry-step { margin-bottom: .5rem; }
+  .retry-step[open] { white-space: normal; width: min(18rem, 75vw); }
+</style>

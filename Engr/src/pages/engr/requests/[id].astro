@@ -50,6 +50,7 @@ let workOrder: { id: string; woNo: string; status: string; createdBy: string; so
 const canManageRouting = actorDataScope(engr.roles)==='org' && can(Astro.locals, 'engineer_assignments.manage');
 let engineers: Awaited<ReturnType<typeof listEngineerCandidates>> = [];
 let managers = '';
+let cancelled: {id:string;number:string}[]=[];
 let rejected: {id:string;number:string;contractor:string;vendor:string;reason:string}[]=[];
 let sourcing = '';
 
@@ -95,6 +96,7 @@ if (allowed && id) {
           ORDER BY wo.created_at DESC,wo.rowid DESC`,
       args: [id, engr.orgId],
     });
+    cancelled=woRes.rows.filter(r=>r.status==='CANCELLED').map(r=>({id:String(r.id),number:String(r.wo_no)}));
     rejected=woRes.rows.filter(r=>r.status==='CONTRACTOR_REJECTED').map(r=>({id:String(r.id),number:String(r.wo_no),vendor:String(r.contractor_id),contractor:String(r.contractor),reason:String(r.reason??'No reason recorded')}));
     const woRow = woRes.rows.find(r=>!['CONTRACTOR_REJECTED','CANCELLED'].includes(String(r.status)));
     if (!woRow && rejected.length) contractors=contractors.filter(c=>c.id!==rejected[0].vendor);
@@ -113,6 +115,14 @@ if (allowed && id) {
 if (allowed && !detail) Astro.response.status = 404;
 
 const pendingApproval = status === 'ACCEPTED' && workOrder?.status === 'CREATED' && workOrder.source === 'REQUEST';
+const requestAction =
+  pendingApproval && canAssign ? '#review-assignment'
+  : status === 'OPEN' && (canAccept || canReject) && detail?.raisedBy !== engr.userId ? '#triage'
+  : status === 'OPEN' && !detail?.assignedEngineerName && canManageRouting ? '#engineering-queue'
+  : sourcing && can(Astro.locals,'rfq.view') ? `/rfqs/${sourcing}`
+  : status === 'ACCEPTED' && !sourcing && !workOrder
+    ? (canCreateWorkOrder ? '#replacement' : canRfq ? '#request-quotes' : undefined)
+    : undefined;
 const errorMessage = errorCode
   ? failure(errorCode,'Check the current request and any open RFQ. A replacement needs a different contractor and independent approval.')
   : null;
@@ -144,7 +154,7 @@ const errorMessage = errorCode
       <p class="engr-empty">That request was not found in your organisation.</p>
     ) : (
       <>
-        <TaskSummary kind="service_request" id={detail.id} actionLink={pendingApproval&&canAssign?'#review-assignment':status==='OPEN' && !detail.assignedEngineerName && canManageRouting?'#engineering-queue':status==='OPEN' && (canAccept||canReject)&&detail.raisedBy!==engr.userId?'#triage':status==='ACCEPTED' && !sourcing && !workOrder && canCreateWorkOrder?'#replacement':undefined}/>
+        <TaskSummary kind="service_request" id={detail.id} actionLink={requestAction} />
         <dl class="engr-detail">
           <dt>Location</dt>
           <dd>{detail.stationName} {stationMapUrl(detail) && (
@@ -225,6 +235,7 @@ const errorMessage = errorCode
           </section>
         )}
 
+        {cancelled.map(old=><p class="engr-notice"><a href={`/workorders/${old.id}`}>{old.number}</a> · Cancelled</p>)}
         {rejected.map(old=><p class="engr-notice"><a href={`/workorders/${old.id}`}>{old.number}</a> · {old.contractor} declined. {actorDataScope(engr.roles)==='org' && old.reason}</p>)}
         {sourcing && <p class="engr-notice">Procurement is underway. {can(Astro.locals,'rfq.view') && <a href={`/rfqs/${sourcing}`}>Review RFQ</a>}</p>}
         {workOrder && (
@@ -342,7 +353,7 @@ const errorMessage = errorCode
 
         {status === 'ACCEPTED' && !workOrder && !sourcing && canRfq && (
           <div class="engr-panel">
-            <h2>Request quotations</h2>
+            <h2 id="request-quotes">Request quotations</h2>
             <p class="engr-field__hint">
               Invite pre-qualified contractors to quote, instead of assigning on predefined rates.
             </p>

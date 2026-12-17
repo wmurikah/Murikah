@@ -459,7 +459,10 @@
     const back = document.querySelector<HTMLAnchorElement>('[data-register-back]');
     const actionsBack = document.querySelector<HTMLAnchorElement>('[data-actions-back]');
     const returning = point?.detail === location.pathname + location.search;
-    if (actionsBack) actionsBack.hidden = !(returning && point?.url === '/actions');
+    if (actionsBack) {
+      actionsBack.hidden = !(returning && point?.url.split('?')[0] === '/actions');
+      if (!actionsBack.hidden && point) actionsBack.href = point.url;
+    }
     if (returning && point && back && point.url.split('?')[0] === back.pathname)
       back.href = point.url;
     if (!('showPopover' in HTMLElement.prototype)) return;

@@ -9,7 +9,7 @@ export const prerender = false;
  * decides the cost.
  */
 import TaskSummary from '@/components/engr/TaskSummary.astro';
-import {loadTasks,loadPolicy,type Task} from '@engr/workflow/monitor';
+import {queueTasks, type Task} from '@engr/workflow/monitor';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
@@ -26,14 +26,14 @@ const done = Astro.url.searchParams.get('done');
 
 let rows: PendingClaimRow[] = [];
 const focus = Astro.url.searchParams.get('focus');
-const summaries=new Map<string,Task>();
+let summaries = new Map<string,Task>();
 if (allowed) {
   const db = await getDb(getEngrEnv(), Astro.locals);
-  for(const t of await loadTasks(db,engr.orgId,['mileage'],await loadPolicy(db,engr.orgId)))summaries.set(t.id,t);
   rows = await listPendingClaims(db, engr.orgId);
   if (focus) {
     rows = rows.filter(row => row.id === focus);
   }
+  summaries = await queueTasks(db, engr.orgId, rows.map(r => ({ kind: 'mileage', id: r.id })));
 }
 ---
 
@@ -72,7 +72,7 @@ if (allowed) {
       <div data-register data-engr-list style="display:grid;gap:1.25rem;max-width:44rem">
         {rows.map((r) => (
           <div data-fields={JSON.stringify({ LPO: r.lpoNo, Contractor: r.contractorName, Location: r.referencedStationName ?? 'Not set' })} class="engr-card">
-            {summaries.has(r.id) && <TaskSummary kind="mileage" id={r.id} item={summaries.get(r.id)}/>}
+            {summaries.has('mileage:' + r.id) && <TaskSummary kind="mileage" id={r.id} item={summaries.get('mileage:' + r.id)} button="Review decision" actionLink={`#decision-${r.id}`}/>}
             <p class="engr-card__label">{r.lpoNo}</p>
             <p class="engr-meta">
               <span>
@@ -89,7 +89,7 @@ if (allowed) {
               <dd>{formatMoneyMinor(r.amountMinor, r.currency)}</dd>
             </dl>
 
-            <form
+            <form id={`decision-${r.id}`}
               method="post"
               action={`/api/lpos/${r.lpoId}/mileage/decision`}
               class="engr-form"

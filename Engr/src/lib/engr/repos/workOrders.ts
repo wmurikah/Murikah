@@ -282,6 +282,7 @@ export interface WorkOrderDetail extends WorkOrderListRow, StationPin {
   technicianId: string | null;
   technicianPortalUserId: string | null;
   slaName: string | null;
+  pmOccurrenceId: string | null;
   requestId: string | null;
   requestNo: string | null;
   assignmentBasis: string;
@@ -439,7 +440,7 @@ export async function getWorkOrderDetail(
                  (${pendingArrival}) AS arrival_pending,
                  ${internal ? DRAFT_FIELDS + ',' : ''}
                  wo.created_by, wo.station_id, wo.contractor_id, wo.technician_id, wo.sla_id,
-                 wo.request_id, ${assignmentFields}, wo.tech_assigned_at, wo.tech_accepted_at,
+                 wo.pm_occurrence_id, wo.request_id, ${assignmentFields}, wo.tech_assigned_at, wo.tech_accepted_at,
                  wo.onsite_at, wo.closed_at,
                  CASE WHEN wo.status = 'CONTRACTOR_REJECTED' THEN (
                    SELECT MAX(a.created_at) FROM audit_logs a
@@ -490,6 +491,7 @@ export async function getWorkOrderDetail(
     technicianPortalUserId:
       row.technician_portal_user_id == null ? null : String(row.technician_portal_user_id),
     slaName: row.sla_name == null ? null : String(row.sla_name),
+    pmOccurrenceId: row.pm_occurrence_id == null ? null : String(row.pm_occurrence_id),
     requestId: row.request_id == null ? null : String(row.request_id),
     requestNo: row.request_no == null ? null : String(row.request_no),
     source: String(row.source),

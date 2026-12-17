@@ -43,7 +43,7 @@ const { getPendingActions, getPendingNavigationCounts } = await import('../src/l
 const { assignmentReview } = await import('../src/lib/engr/repos/workOrderQueues.ts');
 const { listForStationManager, listForEngineer, getWorkOrderForActor } =
   await import('../src/lib/engr/repos/workOrders.ts');
-const { availableActions } = await import('../src/lib/engr/workflow/workOrderState.ts');
+const { availableActions, applyTransition } = await import('../src/lib/engr/workflow/workOrderState.ts');
 const { POST: intake } = await import('../src/pages/engr/api/requests/index.ts');
 const { POST: finishJob } = await import('../src/pages/engr/api/workorders/[id]/jobcard.ts');
 const { POST: closeJob } = await import('../src/pages/engr/api/workorders/[id]/confirm-closure.ts');
@@ -69,6 +69,7 @@ const { POST: inviteReminder } = await import('../src/pages/engr/api/rfqs/[id]/r
 const { loadTasks, kinds, loadPolicy, readTask } = await import('../src/lib/engr/workflow/monitor.ts');
 const { scanWorkflowAlerts, savePolicy } = await import('../src/lib/engr/workflow/alerts.ts');
 const { setScheduleStatus } = await import('../src/lib/engr/repos/pm.ts');
+const { evaluateOccurrence } = await import('../src/lib/engr/workflow/pmScan.ts');
 const { allocateOccurrence } = await import('../src/lib/engr/workflow/pmAllocate.ts');
 const { billEligibility } = await import('../src/lib/engr/workflow/billState.ts');
 const { listReadyBills, recordPayment } = await import('../src/lib/engr/repos/payments.ts');
@@ -266,6 +267,11 @@ test('station badge, queue, detail, and transition agree before and after a tech
     assert.equal(availableActions(station, detail).includes('confirm_arrival'), Boolean(n));
   }
   await check(0);
+  // A pending arrival alone must also suppress duplicate technician actions.
+  await db.execute("INSERT INTO site_arrivals(org_id,work_order_id,technician_id) VALUES ('o','wo','t')");
+  await check(1);
+  assert.deepEqual(await getPendingActions(db, tech, '2026-12-15'), []);
+  await db.execute("DELETE FROM site_arrivals WHERE work_order_id='wo'");
   assert.equal((await post(confirm, 'wo', station)).status, 409);
   assert.equal((await post(submit, 'wo', tech)).status, 200);
   assert.equal((await post(submit, 'wo', tech)).status, 409);
@@ -504,6 +510,8 @@ test('personal queue uses badge scopes and resolves portal work and cancelled hi
   assert.deepEqual(await getPendingNavigationCounts(db, vendor, today), { workorders: 1 });
   const items = await getPendingActions(db, vendor, today);
   assert.deepEqual(items.map(i => i.href), ['/contractor/workorders/a']);
+  assert.equal(items[0].task?.owner, 'Demo Services');
+  assert.equal(items[0].task?.escalation, 'Engineering manager');
   assert.deepEqual(await getPendingActions(db, { ...vendor, userId: 'tech' }, today), []);
   const all = { ...manager, perms: (await db.execute('SELECT key FROM permissions')).rows.map(r => String(r.key)) };
   assert.deepEqual(await getPendingActions(db, all, today), []);
@@ -912,4 +920,81 @@ test('A missing location manager never broadcasts closure reminders to other sta
     rows.map((row) => row.recipient_user_id),
     ['manager'],
   );
+});
+
+test('Cancelling restores an assigned request only after the last live order ends', async t => {
+  const db = await setup(t);
+  await db.executeMultiple(`
+    INSERT INTO service_requests(id,org_id,request_no,station_id,raised_by,issue,status)
+      VALUES ('r','o','SR-01','s','station','Pump','ASSIGNED');
+    INSERT INTO work_orders(id,org_id,wo_no,request_id,station_id,contractor_id,status,created_by)
+      VALUES ('a','o','WO-1','r','s','v','CONTRACTOR_ACCEPTED','creator'),
+             ('b','o','WO-2','r','s','v','CONTRACTOR_NOTIFIED','creator');`);
+  const actor = {...manager, perms:['workorder.cancel','workorder.create','requests.view']};
+  const cancel = (id:string) => applyTransition(db,actor,id,'cancel',{reason:'Review scope'});
+  const status = async () => (await db.execute('SELECT status FROM service_requests')).rows[0].status;
+  assert.equal((await cancel('a')).ok,true);
+  assert.equal(await status(),'ASSIGNED');
+  assert.equal((await cancel('b')).ok,true);
+  assert.equal(await status(),'ACCEPTED');
+  assert.equal((await cancel('b')).ok,false);
+  const actions = await getPendingActions(db,actor,'2026-12-01');
+  assert.equal(actions[0].href,'/requests/r');
+  assert.equal(actions[0].task?.status,'Accepted');
+  assert.equal((await db.execute("SELECT COUNT(*) n FROM work_orders WHERE status='CANCELLED'")).rows[0].n,2);
+});
+
+test('A declined or cancelled current maintenance visit can be recovered without losing history', async t => {
+  const db = await setup(t);
+  await db.executeMultiple(`
+    INSERT INTO pm_schedules(id,org_id,name,station_id,status,created_by,assigned_contractor_id,next_due_date)
+      VALUES('p','o','Inspection','s','ACTIVE','creator','v','2026-12-01');
+    INSERT INTO pm_occurrences(id,org_id,pm_schedule_id,due_date) VALUES('visit','o','p','2026-12-01');`);
+  const actor = {...manager, perms:['workorder.cancel','pm.view','pm.edit','pm.allocate']};
+  const allocate = () => allocateOccurrence(db, actor, 'visit');
+  const actions = () => getPendingActions(db, actor,'2026-12-02');
+  const first = await allocate();
+  assert.ok(first.ok);
+  const scan = () => evaluateOccurrence(db,'o','2026-11-30','2026-11-30T12:00:00Z',
+    {id:'p',name:'Inspection',isAutomated:true,assignedContractorId:'v',stationId:'s',nextDueDate:'2026-12-01'},
+    {id:'visit',status:'SCHEDULED',dueDate:'2026-12-01',notified1mAt:null,notified2wAt:null},
+    true,{contractorId:'v',userIds:['manager']});
+  assert.deepEqual(await scan(), {fired1m:false,fired2w:false,missed:false});
+  assert.ok((await applyTransition(db,actor,first.workOrderId,'cancel',{reason:'Wrong scope'})).ok);
+  assert.equal((await actions())[0].action,'Allocate maintenance');
+  const second = await allocate();
+  assert.ok(second.ok);
+  const vendor = {...actor, userId:'vendor',perms:['workorder.accept']};
+  assert.ok((await applyTransition(db,vendor,second.workOrderId,'contractor_reject',{reason:'Unavailable'})).ok);
+  assert.match((await actions())[0].task!.action,/declined/);
+  assert.equal((await allocate()).ok,false);
+  assert.equal((await scan()).fired2w,true);
+  assert.equal((await db.execute("SELECT COUNT(*) n FROM notifications WHERE entity_id='visit' AND recipient_contractor_id='v'")).rows[0].n,0);
+  assert.ok((await setScheduleStatus(db,manager,'p','PAUSED')).ok);
+  assert.equal((await setScheduleStatus(db,manager,'p','ACTIVE')).ok,false);
+  await db.executeMultiple(`
+    INSERT INTO contractors(id,org_id,name,is_prequalified) VALUES('other','o','Other supplier',1);
+    UPDATE pm_schedules SET assigned_contractor_id='other';
+    UPDATE pm_occurrences SET status='MISSED';`);
+  assert.ok((await setScheduleStatus(db,manager,'p','ACTIVE')).ok);
+  assert.equal((await actions())[0].action,'Allocate maintenance');
+  assert.ok((await allocate()).ok);
+  assert.equal((await allocate()).ok,false);
+  assert.equal((await db.execute('SELECT COUNT(*) n FROM work_orders')).rows[0].n,3);
+  assert.equal((await db.execute('SELECT due_date FROM pm_occurrences')).rows[0].due_date,'2026-12-01');
+});
+
+test('An invitation in personal tasks cannot show other bidders or internal RFQ evaluation', async t => {
+  const db = await setup(t);
+  await db.executeMultiple(`
+    INSERT INTO contractors(id,org_id,name,is_prequalified) VALUES('other','o','Other supplier',1);
+    INSERT INTO service_requests(id,org_id,request_no,station_id,raised_by,issue,status) VALUES ('r','o','SR-01','s','station','Pump','ACCEPTED');
+    INSERT INTO rfqs(id,org_id,rfq_no,request_id,created_by,status,currency,released_at,due_date) VALUES('q','o','Q1','r','creator','OPEN','KES','2026-01-01','2026-01-02');
+    INSERT INTO rfq_invitations(org_id,rfq_id,contractor_id,status) VALUES('o','q','v','INVITED'),('o','q','other','INVITED');`);
+  const vendor = {...manager, userId:'vendor',roles:['CONTRACTOR'],perms:['quotes.view','quotes.submit']};
+  const actions = await getPendingActions(db, vendor, '2026-01-01');
+  assert.equal(actions.length,1);
+  assert.equal(actions[0].task?.due,'2026-01-02T20:59:59.000Z');
+  assert.equal(actions[0].task?.owner,'Your company');
+  assert.doesNotMatch(JSON.stringify(actions),/Other supplier/);
 });

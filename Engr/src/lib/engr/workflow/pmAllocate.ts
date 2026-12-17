@@ -73,7 +73,7 @@ async function countWoForYear(db: Client, orgId: string, year: number): Promise<
   return Number(res.rows[0]?.n ?? 0);
 }
 
-const ALLOCATABLE = ['SCHEDULED', 'NOTIFIED_1M', 'NOTIFIED_2W'];
+const ALLOCATABLE = ['SCHEDULED', 'NOTIFIED_1M', 'NOTIFIED_2W', 'MISSED'];
 
 export async function allocateOccurrence(
   db: Client,
@@ -111,10 +111,10 @@ export async function allocateOccurrence(
     const tx = await db.transaction('write');
     try {
       const moved = await tx.execute({
-        sql: `UPDATE pm_occurrences SET status = 'WORK_ORDER_CREATED', updated_at = ?
-               WHERE id = ? AND org_id = ? AND status IN ('SCHEDULED', 'NOTIFIED_1M', 'NOTIFIED_2W')
-                 AND EXISTS (SELECT 1 FROM pm_schedules s WHERE s.org_id=pm_occurrences.org_id
-                   AND s.id=pm_occurrences.pm_schedule_id AND ${allocatableSchedule}
+        sql: `UPDATE pm_occurrences AS o SET status = 'WORK_ORDER_CREATED', updated_at = ?
+               WHERE o.id = ? AND o.org_id = ?
+                 AND EXISTS (SELECT 1 FROM pm_schedules s WHERE s.org_id=o.org_id
+                   AND s.id=o.pm_schedule_id AND ${allocatableSchedule}
                    AND s.station_id=? AND s.assigned_contractor_id=? AND s.asset_id IS ?
                    AND s.category_id IS ? AND s.sla_id IS ?)`,
         args: [now, occ.occurrenceId, orgId,stationId,contractorId,occ.assetId,occ.categoryId,occ.slaId],

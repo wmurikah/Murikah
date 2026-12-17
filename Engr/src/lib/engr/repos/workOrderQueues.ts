@@ -68,7 +68,7 @@ export function portalActions(scope: 'contractor' | 'technician', perms: readonl
     if (perms.includes('jobcard.submit'))
       conditions.push("wo.status IN ('TECH_ONSITE', 'IN_PROGRESS')");
     if (perms.includes('jsa.submit'))
-      conditions.push(`wo.status = 'TECH_ACCEPTED' AND NOT EXISTS (
+      conditions.push(`wo.status = 'TECH_ACCEPTED' AND NOT (${pendingArrival}) AND NOT EXISTS (
       SELECT 1 FROM job_safety_analyses j WHERE j.org_id = wo.org_id AND j.work_order_id = wo.id
       AND j.arrival_requested_at IS NOT NULL)`);
   }

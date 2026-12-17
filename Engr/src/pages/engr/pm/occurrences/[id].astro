@@ -23,8 +23,9 @@ const hasAllocatePermission = can(Astro.locals, 'pm.allocate');
 const { id } = Astro.params;
 const errorCode = Astro.url.searchParams.get('error');
 
-const ALLOCATABLE = ['SCHEDULED', 'NOTIFIED_1M', 'NOTIFIED_2W'];
+const ALLOCATABLE = ['SCHEDULED', 'NOTIFIED_1M', 'NOTIFIED_2W','MISSED'];
 let occ: OccurrenceDetail | null = null;
+let previous: {id:string;number:string;status:string}[]=[];
 let workOrder: { id: string; woNo: string } | null = null;
 let history: Array<{ channel: string; subject: string; status: string; createdAt: string }> = [];
 
@@ -33,12 +34,16 @@ if (allowed && id) {
   occ = await getOccurrence(db, engr.orgId, id);
   if (occ) {
     const woRes = await db.execute({
-      sql: `SELECT id, wo_no FROM work_orders
+      sql: `SELECT id, wo_no, status FROM work_orders
              WHERE pm_occurrence_id = ? AND org_id = ? AND deleted_at IS NULL
-          ORDER BY created_at DESC LIMIT 1`,
+          ORDER BY created_at DESC, rowid DESC`,
       args: [id, engr.orgId],
     });
-    const woRow = woRes.rows[0];
+    const ended = (status: unknown) => status === 'CANCELLED' || status === 'CONTRACTOR_REJECTED';
+    previous = woRes.rows.filter(r => ended(r.status)).map(r => ({
+      id:String(r.id), number:String(r.wo_no), status:label(String(r.status)),
+    }));
+    const woRow = woRes.rows.find(r => !ended(r.status));
     if (woRow) workOrder = { id: String(woRow.id), woNo: String(woRow.wo_no) };
 
     const notiRes = await db.execute({
@@ -99,6 +104,9 @@ const canAllocate = hasAllocatePermission && occ != null && !occ.problem && !wor
           <dd>{occ.contractorName ?? 'None'}</dd>
         </dl>
 
+        {previous.map(old => <p class="engr-notice">
+          <a href={`/workorders/${old.id}`}>{old.number}</a> · {old.status}
+        </p>)}
         {workOrder && (
           <p class="engr-notice">
             Work order <a href={`/workorders/${workOrder.id}`}>{workOrder.woNo}</a> was created from
@@ -106,10 +114,11 @@ const canAllocate = hasAllocatePermission && occ != null && !occ.problem && !wor
           </p>
         )}
 
-        {hasAllocatePermission && occ.problem && ALLOCATABLE.includes(occ.status) && <p class="engr-notice">{occ.problem} <a href={`/pm/schedules/${occ.scheduleId}`}>Review schedule and correct setup</a></p>}
+        {occ.problem && ALLOCATABLE.includes(occ.status) && <p class="engr-notice">{occ.problem} <a href={`/pm/schedules/${occ.scheduleId}`}>Review schedule and correct setup</a></p>}
         {canAllocate ? (
           <div class="engr-panel">
             <h2 id="allocate">Allocate</h2>
+            {occ.status==='MISSED' && <p class="engr-notice">Overdue visit. Allocation keeps the original due date.</p>}
             <p class="engr-field__hint">
               Create a work order for the assigned contractor. It enters the standard flow at
               contractor acceptance.

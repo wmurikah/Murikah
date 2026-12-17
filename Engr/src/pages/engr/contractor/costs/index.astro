@@ -3,6 +3,8 @@ import {label,failure} from '@engr/workflow/presentation';
 export const prerender = false;
 
 /** Contractor costs: raise a cost for a closed work order, and track statuses. Gate: cost.view; raise gates on cost.create. */
+import TaskSummary from '@/components/engr/TaskSummary.astro';
+import { costIntakeStep } from '@engr/workflow/monitor';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
@@ -66,6 +68,7 @@ if (allowed) {
               <p class="engr-empty">No closed work orders are awaiting a cost.</p>
             ) : (
               <form method="post" action="/api/costs" class="engr-form">
+                <TaskSummary item={costIntakeStep} actionLink="#cost-wo" button="Choose work order" />
                 <div class="engr-field">
                   <label for="cost-wo">Work order</label>
                   <select id="cost-wo" class="engr-select" name="work_order_id" required>
