@@ -395,14 +395,27 @@ export async function reportResults(
     'SELECT ',
     `SELECT ${report.dateExpression} AS _date, ${alias}.id AS _id, `,
   );
+  // Date-only fields are already local calendar days. Convert instants before
+  // comparing dates so the report opens and closes at Nairobi midnight.
+  const day = report.dateExpression.endsWith('_at')
+    ? `date(${report.dateExpression}, '+3 hours')`
+    : report.dateExpression;
+  const projection: string[] = [];
   const conditions: string[] = [];
   const args: (string | number)[] = [orgId, dates.from, dates.until];
   const search: string[] = [];
   for (const column of report.columns) {
     const field = `result."${column.key}"`;
+    // Search, column filters, preview and every export share the same value.
+    // A manually entered payment date may have no time component.
+    const display = column.key.endsWith('_at')
+      ? `CASE WHEN length(${field}) = 10 THEN ${field}
+              ELSE strftime('%Y-%m-%d %H:%M:%S EAT', ${field}, '+3 hours') END`
+      : field;
+    projection.push(`${display} AS "${column.key}"`);
     const text = column.money
       ? `rtrim(rtrim(printf('%.2f', ${field} / 100.0), '0'), '.')`
-      : `CAST(${field} AS TEXT)`;
+      : `CAST(${display} AS TEXT)`;
     const value = `COALESCE(NULLIF(trim(${text}), ''), 'Not set')`;
     const selected = criteria.filters.get(column.key);
     if (selected) {
@@ -416,8 +429,8 @@ export async function reportResults(
     args.push(...search.map(() => criteria.q));
   }
   const result = await db.execute({
-    sql: `SELECT result.*, COUNT(*) OVER () AS _count
-            FROM (${source} AND ${report.dateExpression} >= ? AND ${report.dateExpression} < ?) result
+    sql: `SELECT ${projection.join(', ')}, COUNT(*) OVER () AS _count
+            FROM (${source} AND ${day} >= ? AND ${day} < ?) result
             ${conditions.length ? 'WHERE ' + conditions.join(' AND ') : ''}
            ORDER BY _date DESC, _id DESC LIMIT ?`,
     args: [...args, limit],

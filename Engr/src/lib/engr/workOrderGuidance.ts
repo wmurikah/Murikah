@@ -64,12 +64,12 @@ export function nextStep(wo: Order): [string, string] {
     case 'CONTRACTOR_REJECTED':
       return [
         'Engineering team',
-        'The contractor declined. Review the order and arrange an alternative.',
+        'Review the order and arrange a replacement.',
       ];
     case 'TECH_ASSIGNED':
-      return [tech, 'Accept or decline the assignment in the technician inbox.'];
+      return [tech, 'Accept or decline the assignment.'];
     case 'TECH_REJECTED':
-      return [contractor, 'The technician declined. Contact engineering to review the assignment.'];
+      return [contractor, 'Contact engineering to review the assignment.'];
     case 'TECH_ACCEPTED':
       return wo.arrivalPending
         ? ['Location manager', 'Confirm the technician is on site.']
@@ -77,9 +77,9 @@ export function nextStep(wo: Order): [string, string] {
     case 'TECH_ONSITE':
       return [tech, 'Start the work and record the repair.'];
     case 'IN_PROGRESS':
-      return [tech, 'Complete the work and submit the job card for review.'];
+      return [tech, 'Complete work and submit the job card.'];
     case 'WORK_DONE_PENDING_CONFIRM':
-      return ['Location manager', 'Review the completed work and close or reopen the order.'];
+      return ['Location manager', 'Review work, then close or reopen.'];
     case 'CLOSED':
       return ['Closed', 'No further work is pending on this order.'];
     case 'CANCELLED':

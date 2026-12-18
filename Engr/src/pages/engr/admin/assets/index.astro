@@ -32,7 +32,6 @@ if (allowed) {
   <div class="engr-adminbar">
     <div>
       <h1>Assets</h1>
-      <p class="engr-lead">Equipment tracked against each location.</p>
     </div>
     <div class="engr-actionbar">
       {allowed && <a href="/admin/asset-categories" class="engr-btn engr-btn--secondary">Categories</a>}
@@ -75,8 +74,6 @@ if (allowed) {
       <EmptyState
         message="No assets are set up yet."
         canAct={canManage}
-        actionHref="/admin/assets/new"
-        actionLabel="Add an asset"
         hint="Ask an administrator to add an asset."
       />
     ) : (
@@ -110,7 +107,7 @@ if (allowed) {
           <tbody>
             {rows.map((r) => (
               <tr>
-                <td>{canManage ? <a href={`/admin/assets/${r.id}`}>{r.tag}</a> : r.tag}</td>
+                <td>{canManage ? <a href={`/admin/assets/${r.id}`} aria-label={`${r.tag} — Edit asset`} title="Edit asset">{r.tag}</a> : r.tag}</td>
                 <td class="engr-trunc" data-filter-value={r.name}>
                   {r.name.length > 16 ? (
                     <details class="asset-name">

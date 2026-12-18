@@ -2236,3 +2236,42 @@ a.engr-pipe__seg:hover {
 #bottlenecks{margin-block:1rem}
 #bottlenecks .engr-actionbar{gap:1rem;margin-block:1rem}
 #bottlenecks a,.engr-handoff a:not(.engr-btn){text-decoration:underline}
+
+/* Keep common navigation controls compact without shrinking their touch targets. */
+.engr-main .engr-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  width: 2.75rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  font-size: 1.4rem;
+}
+.engr-main .engr-icon-btn:focus-visible { outline: 3px solid var(--engr-navy); outline-offset: 3px; }
+.engr-main .engr-wo-head { display: flex; align-items: center; gap: .5rem; margin-bottom: .75rem; }
+.engr-main .engr-wo-head h1 { margin: 0; }
+.engr-main .engr-disclosure > summary { cursor: pointer; line-height: 2.75rem; font-weight: 600; }
+.engr-main .engr-disclosure { margin-top: .6rem; }
+.engr-main :is(.engr-field, .engr-lineitem-row, [data-add-item])[hidden] { display: none; }
+.engr-handoff {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  align-items: center;
+  gap: .65rem 1rem;
+  padding: .85rem 1rem;
+}
+.engr-handoff .engr-sla { display: block; }
+.engr-handoff .engr-card__label { margin-bottom: .15rem; }
+@media (max-width: 42rem) {
+  .engr-main .engr-wo-head h1 { font-size: 1.1rem; }
+  .engr-handoff, .engr-main .engr-wo-facts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .65rem;
+    align-items: start;
+    font-size: .9rem;
+    overflow-wrap: anywhere;
+  }
+  .engr-handoff__next, .engr-handoff > a, .engr-handoff > span { grid-column: 1 / -1; }
+  .engr-main .engr-wo-facts strong { display: block; }
+}

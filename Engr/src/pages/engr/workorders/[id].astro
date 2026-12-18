@@ -1,4 +1,5 @@
 ---
+import EngrIcon from '@/components/engr/EngrIcon.astro';
 export const prerender = false;
 
 /** Engineer work-order detail: read-only timeline plus Cancel where permitted. */
@@ -52,12 +53,10 @@ if (allowed && !wo) Astro.response.status = 404;
 ---
 
 <EngrLayout title="Work order">
-  <div class="engr-page-head">
-    <div>
-      <h1>{wo ? wo.woNo : 'Work order'}</h1>
-      <p class="engr-lead">Work order detail.</p>
-    </div>
-    <a data-register-back href="/workorders" class="engr-btn engr-btn--secondary">Back</a>
+  <div class="engr-page-head engr-wo-head">
+    <a data-register-back href="/workorders" class="engr-btn engr-btn--secondary engr-icon-btn" aria-label="Back to work orders" title="Back to work orders"><EngrIcon name="back" /></a>
+    <h1>{wo ? wo.woNo : 'Work order'}</h1>
+    {wo && <a class="engr-btn engr-btn--secondary engr-icon-btn" data-astro-reload href={`/workorders/${wo.id}/print`} aria-label="Print or save PDF" title="Print or save PDF"><EngrIcon name="print" /></a>}
   </div>
 
   {

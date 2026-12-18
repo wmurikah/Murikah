@@ -28,7 +28,6 @@ const actions = transfer ? availableTransferActions(actor, transfer) : [];
   <div class="engr-page-head">
     <div>
       <h1>Asset transfer</h1>
-      <p class="engr-lead">Custody confirmation and recorded transfer decisions.</p>
     </div>
     <a href="/admin/assets/transfers" class="engr-btn engr-btn--secondary">All transfers</a>
   </div>
@@ -36,14 +35,13 @@ const actions = transfer ? availableTransferActions(actor, transfer) : [];
   {errorCode && <p class="engr-error" role="alert">{failure(errorCode,'Check the serial number and condition. Resolve any open repair work before dispatch or receipt and use a different person to receive the asset.')}</p>}
   {!transfer ? <p class="engr-error" role="alert">Transfer was not found or cannot be viewed.</p> : (
     <>
-      <TaskSummary kind="asset_transfer" id={transfer.id} actionLink={actions.length?'#transfer-actions':undefined}/>
+      <TaskSummary fallbackStatus={label(transfer.status)} kind="asset_transfer" id={transfer.id} actionLink={actions.length?'#transfer-actions':undefined}/>
         <dl class="engr-detail">
         <dt>Asset</dt><dd>{transfer.assetTag} - {transfer.assetName}</dd>
         <dt>Serial number</dt><dd>{transfer.assetSerial ?? 'Not recorded'}</dd>
         <dt>From</dt><dd>{transfer.fromStation} · {transfer.fromManager??"Manager not assigned"}</dd>
         <dt>To</dt><dd>{transfer.toStation} · {transfer.toManager??"Manager not assigned"}</dd>
         <dt>Reason</dt><dd>{transfer.reason}</dd>
-        <dt>Status</dt><dd><span class="engr-pill">{label(transfer.status)}</span></dd>
         <dt>Requested</dt><dd>{transfer.requestedName} (<HistoryTime at={transfer.requestedAt}/>)</dd>
         <dt>Approved at</dt><dd>{transfer.approvedAt?<HistoryTime at={transfer.approvedAt}/>:'Pending'}</dd>
         <dt>Dispatched at</dt><dd>{transfer.dispatchedAt?<HistoryTime at={transfer.dispatchedAt}/>:'Pending'}</dd>

@@ -11,8 +11,12 @@ type Props = (
 ) & {
   actionLink?: string;
   button?: string;
+  /** A decision form immediately follows the summary. */
+  inlineAction?: boolean;
+  /** Keep a status for historical records without an active step. */
+  fallbackStatus?: string;
 };
-const { kind, id, item, actionLink, button } = Astro.props;
+const { kind, id, item, actionLink, button, inlineAction, fallbackStatus } = Astro.props;
 const org = Astro.locals.engr!.orgId;
 async function load() {
   if (!kind || !id) return null;
@@ -21,59 +25,52 @@ async function load() {
 }
 const task = item ?? (await load());
 const date = task?.due ? historyTime(task.due) : null;
----
 
-{
-  task && (
-    <section class="engr-handoff" aria-label="Current workflow step">
-      <div>
+const labels: Partial<Record<Kind, string>> = {
+  service_request: 'Review request',
+  asset_transfer: 'Review transfer',
+  work_cost: 'Review cost',
+  bill: 'Review bill',
+};
+---
+{task ? (
+  <section class="engr-handoff" aria-label="Current workflow step">
+    <div>
+      <span class="engr-card__label">Status</span>
+      <strong>{task.status}</strong>
+    </div>
+    <div>
+      <span class="engr-card__label">Owner</span>
+      <strong>{task.owner}</strong>
+    </div>
+    <div class="engr-handoff__next">
+      <span class="engr-card__label">Next</span>
+      {task.action}
+    </div>
+    <div>
+      {date ? (
         <>
-          <span class="engr-card__label">Current status</span>
-          <strong>{task.status}</strong>
-        </>
-      </div>
-      <div>
-        <>
-          <span class="engr-card__label">Responsible party</span>
-          <strong>{task.owner}</strong>
-        </>
-      </div>
-      <div>
-        <span class="engr-card__label">Next action</span>
-        {task.action}
-      </div>
-      <div>
-        <span class="engr-card__label">Deadline</span>
-        {date ? (
-          <time datetime={date.iso} title={date.utc}>
-            {date.local}
-          </time>
-        ) : (
-          'No deadline set'
-        )}
-      </div>
-      <div>
-        <>
-          <span class="engr-card__label">SLA status</span>
-          <strong class:list={[{ 'engr-late': task.due && Date.parse(task.due) < Date.now() }]}>
+          <span class="engr-card__label">Due · SLA</span>
+          <time datetime={date.localIso} title={date.precise}>{date.local}</time>
+          <strong class:list={['engr-sla', { 'engr-late': Date.parse(date.iso) < Date.now() }]}>
             {slaText(task.due)}
           </strong>
         </>
-      </div>
-      <div>
-        <span class="engr-card__label">Escalation owner</span>
-        {task.escalation}
-      </div>
-      <div>
-        <span class="engr-card__label">Available action</span>
-        {actionLink ? (
-          <a class="engr-btn engr-btn--secondary" href={actionLink}>
-            {button ?? 'Review next action'}
-          </a>
-        ) : (
-          <span>Follow up with {task.owner}</span>
-        )}
-      </div>
-    </section>
-  )
-}
+      ) : (
+        <>
+          <span class="engr-card__label">Due · SLA</span>
+          {task.due ? 'Time unavailable' : 'No deadline or target'}
+        </>
+      )}
+    </div>
+    <div>
+      <span class="engr-card__label">Escalate to</span>
+      {task.escalation}
+    </div>
+    {actionLink ? (
+      <a class="engr-btn engr-btn--secondary" href={actionLink}>
+        {button ?? (kind && labels[kind]) ?? 'Review'}
+      </a>
+    ) : !inlineAction && <span>Follow up with {task.owner}</span>}
+  </section>
+) : fallbackStatus && <p><span class="engr-pill">{fallbackStatus}</span></p>}

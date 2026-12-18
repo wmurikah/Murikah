@@ -1,3 +1,4 @@
+import { eatParts } from '../time.ts';
 /**
  * Local purchase order (LPO) repository. An LPO groups several work orders across
  * different stations for one contractor, so the trip can carry a single mileage
@@ -70,7 +71,7 @@ export async function createLpo(
     }
   }
 
-  const year = new Date().getUTCFullYear();
+  const year = eatParts(new Date()).year;
   const base = await countLpoForYear(db, orgId, year);
 
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -205,7 +206,7 @@ export async function createWorkOrderInLpo(
     });
     if (!matched.rows.length) return { ok: false, code: 'invalid', message: 'The asset does not belong to the chosen station.' };
   }
-  const year = new Date().getUTCFullYear();
+  const year = eatParts(new Date()).year;
   const base = await countWoForYear(db, orgId, year);
   for (let attempt = 0; attempt < 5; attempt++) {
     const woNo = `WO-${year}-${String(base + 1 + attempt).padStart(4, '0')}`;

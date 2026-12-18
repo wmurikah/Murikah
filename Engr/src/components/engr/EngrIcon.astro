@@ -16,6 +16,9 @@ const { name, size = 18, title, class: className } = Astro.props;
 
 // Inner SVG markup per icon (paths only; the wrapper sets the shared attributes).
 const ICONS: Record<string, string> = {
+  pencil: '<path d="M4 16 16 4a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/>',
+  back: '<path d="M20 12H4m7-7-7 7 7 7"/>',
+  print: '<path d="M6 9V3h12v6M6 18H3V9h18v9h-3M6 14h12v7H6zM15 11.5h3"/>',
   // Group icons
   overview: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',
   operations: '<path d="M3 7h18v14H3zM8 7V3h8v4M3 13h18M9 11v4m6-4v4"/>',

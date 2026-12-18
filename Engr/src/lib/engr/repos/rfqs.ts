@@ -1,3 +1,4 @@
+import { eatParts } from '../time.ts';
 import { reviewVersion, senderSql } from './procurement.ts';
 /**
  * RFQ repository: prepare an RFQ from an accepted request, submit it for
@@ -90,7 +91,7 @@ export async function createRfqWithInvitations(
     return { ok: false, code: 'invalid', message: 'Choose at least one eligible contractor.' };
   }
 
-  const year = new Date().getUTCFullYear();
+  const year = eatParts(new Date()).year;
   const base = await countRfqForYear(db, orgId, year);
 
   for (let attempt = 0; attempt < 5; attempt++) {

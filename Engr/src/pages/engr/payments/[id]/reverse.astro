@@ -89,14 +89,14 @@ const errorCode = Astro.url.searchParams.get('error');
         </p>
         <TaskSummary item={{
           status: 'Payment recorded', owner: 'Authorised finance user',
-          action: 'Check the balance and consequences before deciding whether to reverse.',
+          action: 'Check the new balance before reversing.',
           due: null, escalation: 'Finance management',
-        }} actionLink="#reversal-decision" button="Review decision"/>
+        }} inlineAction/>
         <form id="reversal-decision" class="engr-form" method="post"  action={`/api/payments/${review.paymentId}/reverse`}>
           <input type="hidden" name="reviewKey" value={review.reviewKey} />
           <div class="engr-field">
             <label for="reason">Reason for reversal</label>
-            <span id="reason-hint">Required for the audit log. Maximum 500 characters.</span>
+            <span id="reason-hint">Required for audit · Max 500 characters</span>
             <textarea
               id="reason"
               aria-describedby="reason-hint"

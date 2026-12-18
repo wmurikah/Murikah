@@ -63,10 +63,7 @@ const now = new Date();
   <div class="engr-page-head">
     <div>
       <h1>{stationUser ? 'My locations' : 'Requests'}</h1>
-      <p class="engr-lead">
-        {stationUser ? 'Requests for locations you manage. ' : ''}History includes rejected, closed
-        and cancelled requests.
-      </p>
+      {view === 'history' && <p class="engr-lead">Rejected, closed and cancelled requests</p>}
     </div>
     {
       can(Astro.locals, 'requests.create') && (

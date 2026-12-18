@@ -40,7 +40,7 @@ const showAction = canAct && actionHref && actionLabel;
         {actionLabel}
       </a>
     ) : (
-      hint && <p class="engr-emptystate__hint">{hint}</p>
+      !canAct && hint && <p class="engr-emptystate__hint">{hint}</p>
     )
   }
 </div>

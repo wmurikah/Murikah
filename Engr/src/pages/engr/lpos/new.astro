@@ -1,4 +1,5 @@
 ---
+import EngrIcon from '@/components/engr/EngrIcon.astro';
 export const prerender = false;
 
 /** Create an LPO draft for a contractor with a base station. Gate: lpo.create. */
@@ -30,9 +31,9 @@ if (allowed) {
   <div class="engr-page-head">
     <div>
       <h1>New LPO</h1>
-      <p class="engr-lead">Group work orders across locations for one contractor.</p>
+      <p class="engr-lead">Select work orders for one contractor.</p>
     </div>
-    <a href="/lpos" class="engr-btn engr-btn--secondary">Back</a>
+    <a href="/lpos" class="engr-btn engr-btn--secondary engr-icon-btn" aria-label="Back to LPOs" title="Back to LPOs"><EngrIcon name="back" /></a>
   </div>
 
   {

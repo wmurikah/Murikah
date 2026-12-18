@@ -35,7 +35,6 @@ if (allowed) {
   <div class="engr-adminbar">
     <div>
       <h1>Affiliates</h1>
-      <p class="engr-lead">The companies under {groupName}.</p>
     </div>
     {
       canManage && (
@@ -73,10 +72,8 @@ if (allowed) {
         </p>
         {rows.length === 0 ? (
           <EmptyState
-            message="No affiliates yet. Add a company under this group."
+            message="No affiliates yet."
             canAct={canManage}
-            actionHref="/admin/affiliates/new"
-            actionLabel="Add an affiliate"
             hint="Ask a group administrator to add an affiliate."
           />
         ) : (
@@ -97,7 +94,7 @@ if (allowed) {
                   <tr>
                     <td>
                       {canManage ? (
-                        <a href={`/admin/affiliates/${r.id}`}>{r.slug.toUpperCase()}</a>
+                        <a href={`/admin/affiliates/${r.id}`} aria-label={`${r.slug.toUpperCase()} — Edit affiliate`} title="Edit affiliate">{r.slug.toUpperCase()}</a>
                       ) : (
                         r.slug.toUpperCase()
                       )}

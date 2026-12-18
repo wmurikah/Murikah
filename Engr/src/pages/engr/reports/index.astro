@@ -1,5 +1,4 @@
 ---
-import HistoryTime from '@/components/engr/HistoryTime.astro';
 import {label} from '@engr/workflow/presentation';
 export const prerender = false;
 import EngrLayout from '@/layouts/EngrLayout.astro';
@@ -52,8 +51,7 @@ const clearUrl = `/reports?${new URLSearchParams({ report: selected?.id ?? '', f
     <div>
       <h1>Reports</h1>
       <p class="engr-lead">
-        Search all matching records. The preview shows the first {PREVIEW_LIMIT}. Exports include up
-        to {EXPORT_LIMIT} records.
+        Dates use EAT. Filters apply to the preview{canExport ? ' and exports' : ''}.
       </p>
     </div>
   </div>
@@ -132,14 +130,8 @@ const clearUrl = `/reports?${new URLSearchParams({ report: selected?.id ?? '', f
             <h2>{selected.title}</h2>
             <p>{selected.description}</p>
             <p role="status">
-              <strong>
-                {count} matching {count === 1 ? 'record' : 'records'}
-              </strong>{' '}
-              · Showing {rows.length} in the preview.
-              {canExport &&
-                count > 0 &&
-                EXPORT_LIMIT >= count &&
-                ` Exports include all ${count} matches (limit ${EXPORT_LIMIT}).`}
+              <strong>Preview {rows.length} of {count}</strong>
+              {canExport && EXPORT_LIMIT >= count && ` · Export ${count} · Limit ${EXPORT_LIMIT}`}
             </p>
             {(q || filters.length > 0) && (
               <div class="engr-actionbar">
@@ -199,7 +191,7 @@ const clearUrl = `/reports?${new URLSearchParams({ report: selected?.id ?? '', f
                     {rows.map((row) => (
                       <tr>
                         {row.map((value,column) => (
-                          <td data-filter-value={String(value).trim() || 'Not set'}>{selected.columns[column].key==='status'?label(String(value)) : selected.columns[column].key.endsWith('_at') && value ? <HistoryTime at={String(value)}/> : value}</td>
+                          <td data-filter-value={String(value).trim() || 'Not set'}>{selected.columns[column].key==='status'?label(String(value)) : value}</td>
                         ))}
                       </tr>
                     ))}

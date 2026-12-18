@@ -1,4 +1,5 @@
 ---
+import EngrIcon from '@/components/engr/EngrIcon.astro';
 import {label} from '@engr/workflow/presentation';
 export const prerender = false;
 
@@ -62,9 +63,8 @@ const rows = [1, 2, 3, 4, 5, 6];
   <div class="engr-page-head">
     <div>
       <h1>{rfq ? rfq.rfqNo : 'RFQ'}</h1>
-      <p class="engr-lead">Invitation to quote.</p>
     </div>
-    <a data-register-back href="/contractor/rfqs" class="engr-btn engr-btn--secondary">Back to invitations</a>
+    <a data-register-back href="/contractor/rfqs" class="engr-btn engr-btn--secondary engr-icon-btn" aria-label="Back to invitations" title="Back to invitations"><EngrIcon name="back" /></a>
   </div>
 
   {
@@ -94,10 +94,12 @@ const rows = [1, 2, 3, 4, 5, 6];
          {canQuote && <TaskSummary item={invitationStep(rfq.dueDate)}
            actionLink="#quote-form-head" button="Respond to RFQ"/>}
         <dl class="engr-detail">
+          {!canQuote && <>
           <dt>Status</dt>
           <dd>
             <span class="engr-pill">{rfq.status==='OPEN' ? myQuote?'Quotation submitted':!invitationOpen?'Declined':'Awaiting your quotation' : label(rfq.status)}</span>
           </dd>
+          </>}
           <dt>Location</dt>
           <dd>{rfq.stationName}</dd>
           <dt>Issue</dt>
@@ -108,8 +110,10 @@ const rows = [1, 2, 3, 4, 5, 6];
               <dd>{rfq.natureOfBreakdown}</dd>
             </>
           )}
+          {!canQuote && <>
           <dt>Quotes due</dt>
           <dd>{rfq.dueDate ? rfq.dueDate.slice(0, 10) : 'Not set'}</dd>
+          </>}
         </dl>
 
         {myQuote && (
@@ -191,8 +195,7 @@ const rows = [1, 2, 3, 4, 5, 6];
                 <fieldset class="engr-field">
                   <legend>Line items</legend>
                   <p class="engr-field__hint">
-                    Enter unit rates in KES. The amount for each row is the quantity times the unit
-                    rate. Leave a row blank to skip it.
+                    Amount = quantity × unit rate (KES).
                   </p>
                   {rows.map((i) => (
                     <div class="engr-lineitem-row">
@@ -237,11 +240,11 @@ const rows = [1, 2, 3, 4, 5, 6];
                       </label>
                     </div>
                   ))}
+                  <button type="button" class="engr-btn engr-btn--secondary" hidden data-add-item>Add item</button>
                 </fieldset>
 
                 <p class="engr-subtotal" aria-live="polite">
-                  Subtotal from the rows above: <span data-subtotal>KES 0.00</span>. The final total
-                  is confirmed by the server.
+                  Estimated subtotal · <span data-subtotal>KES 0.00</span>
                 </p>
 
                 <div class="engr-actionbar">
@@ -283,6 +286,23 @@ const rows = [1, 2, 3, 4, 5, 6];
     (() => {
       const form = document.querySelector('[data-quote-form]');
       if (!form) return;
+      const add = form.querySelector('[data-add-item]');
+      const rows = [...form.querySelectorAll('.engr-lineitem-row')];
+      // Keep all rows available without JavaScript and on form restoration.
+      for (const row of rows.slice(1)) {
+        if (![...row.querySelectorAll('input')].some(input =>
+          input.type === 'checkbox' ? input.checked : input.value !== input.defaultValue || input.value && input.type === 'text'
+        )) row.hidden = true;
+      }
+      const next = () => rows.find(row => row.hidden);
+      add.hidden = !next();
+      add.addEventListener('click', () => {
+        const row = next();
+        if (!row) return;
+        row.hidden = false;
+        add.hidden = !next();
+        row.querySelector('input').focus();
+      });
       const out = form.querySelector('[data-subtotal]');
       let fmt = null;
       try {

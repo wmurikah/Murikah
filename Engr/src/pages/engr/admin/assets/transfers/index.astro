@@ -22,7 +22,6 @@ if (allowed) rows = await listTransfers(await getDb(getEngrEnv(), Astro.locals),
   <div class="engr-adminbar">
     <div>
       <h1>Asset transfers</h1>
-      <p class="engr-lead">Request, approve, dispatch and confirm receipt of equipment across locations.</p>
     </div>
     {canRequest && <a href="/admin/assets/transfers/new" class="engr-btn engr-btn--primary">Request transfer</a>}
   </div>

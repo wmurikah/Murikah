@@ -1,4 +1,5 @@
 ---
+import EngrIcon from '@/components/engr/EngrIcon.astro';
 import {label,failure} from '@engr/workflow/presentation';
 export const prerender = false;
 
@@ -68,16 +69,15 @@ if (allowed && !schedule) Astro.response.status = 404;
   <div class="engr-page-head">
     <div>
       <h1>{schedule ? schedule.name : 'Schedule'}</h1>
-      <p class="engr-lead">Edit the maintenance schedule.</p>
     </div>
-    <a href="/pm" class="engr-btn engr-btn--secondary">Back</a>
+    <a href="/pm" class="engr-btn engr-btn--secondary engr-icon-btn" aria-label="Back to maintenance" title="Back to maintenance"><EngrIcon name="back" /></a>
   </div>
 
-  {schedule && <TaskSummary kind="pm_schedule" id={schedule.id} actionLink="#schedule-review" button="Review schedule"/>}
+  {schedule && <TaskSummary kind="pm_schedule" id={schedule.id} inlineAction/>}
   {schedule && schedule.status!=='ARCHIVED' && <section class="engr-panel" id="schedule-review">
-    <h2>{schedule.status==='PAUSED' ? schedule.problem ? 'Review maintenance setup' : 'Awaiting independent activation' : 'Active schedule'}</h2>
+    <h2>{schedule.problem ? 'Review maintenance setup' : schedule.status==='ACTIVE' ? 'Active schedule' : 'Activation'}</h2>
     {schedule.problem && <p>{schedule.problem} {schedule.status==='ACTIVE'?'Pause before editing.':''} {!canEdit && 'Ask an engineering manager to correct this schedule.'}</p>}
-    {schedule.status==='PAUSED' && <p>{!scheduleMayActivate(engr.userId,schedule.createdBy)?'You created this schedule. Another authorised manager must activate it.':'An independent engineering manager must review and activate this schedule.'}</p>}
+    {schedule.status==='PAUSED' && !scheduleMayActivate(engr.userId,schedule.createdBy) && <p>Another manager must activate your schedule.</p>}
     {can(Astro.locals,'pm.activate') && (schedule.status==='ACTIVE'||(!schedule.problem && scheduleMayActivate(engr.userId,schedule.createdBy))) &&
      <form method="post" action={`/api/pm/schedules/${schedule.id}`}>
      <button class="engr-btn engr-btn--primary" name="action" value={schedule.status==='ACTIVE'?'pause':'resume'}>{schedule.status==='ACTIVE'?'Pause to edit':'Activate schedule'}</button>

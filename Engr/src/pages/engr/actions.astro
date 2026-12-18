@@ -2,7 +2,8 @@
 export const prerender = false;
 
 import Bottlenecks from '@/components/engr/Bottlenecks.astro';
-import TaskSummary from '@/components/engr/TaskSummary.astro';
+import { historyTime } from '@engr/workHistory';
+import { slaText } from '@engr/workflow/presentation';
 import { actorDataScope } from '@engr/auth/dataScope';
 import { can } from '@engr/auth/rbac';
 import EngrLayout from '@/layouts/EngrLayout.astro';
@@ -36,13 +37,6 @@ const payments = actions.filter((a) => a.key === 'payments').length;
   <div class="engr-page-head">
     <div>
       <h1>Needs my action</h1>
-      <p class="engr-lead">
-        {
-          operations
-            ? 'Review outstanding work across your departments.'
-            : 'Open a record to review it or take the next step.'
-        }
-      </p>
     </div>
   </div>
   {
@@ -61,7 +55,7 @@ const payments = actions.filter((a) => a.key === 'payments').length;
     !operations && orgScope && can(Astro.locals, 'payment.record') && (
       <p>
         <a class="engr-link" href="/payments">
-          Ready for you to record payment ({payments})
+          Ready for payment ({payments})
         </a>
       </p>
     )
@@ -71,7 +65,7 @@ const payments = actions.filter((a) => a.key === 'payments').length;
       <Bottlenecks />
     ) : actions.length ? (
       <div data-register data-engr-list class="action-list">
-        {actions.map(({ action, label, href, task, kind, id }) => (
+        {actions.map(({ action, label, href, task }) => (
           <div
             data-fields={JSON.stringify({
               Action: action,
@@ -87,7 +81,19 @@ const payments = actions.filter((a) => a.key === 'payments').length;
               {label}
             </a>
             {task ? (
-              <TaskSummary kind={kind} id={id} item={task} actionLink={href} button={action} />
+              <>
+                <strong>{task.status}</strong>
+                <span><span class="engr-vh">Owner </span>{task.owner}</span>
+                <span class:list={[{ 'engr-late': task.due && Date.parse(task.due) < Date.now() }]}>
+                  {task.due ? `${historyTime(task.due)?.local ?? 'Time unavailable'} · ${slaText(task.due)}` : 'No deadline or target'}
+                </span>
+                <details>
+                  <summary>Details</summary>
+                  <div>{task.action}</div>
+                  <div>Escalate to {task.escalation}</div>
+                </details>
+                <a class="engr-btn engr-btn--secondary" href={href}>{action}</a>
+              </>
             ) : (
               <p>
                 Step changed. <a href={href}>Review current record</a>
@@ -108,8 +114,22 @@ const payments = actions.filter((a) => a.key === 'payments').length;
     gap: 0.5rem;
     max-width: 54rem;
   }
-  .action-list :global(.engr-handoff) {
-    margin-bottom: 0;
+  .action-list .engr-card {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .5rem .75rem;
+    padding: 1rem;
+    overflow-wrap: anywhere;
+    align-items: start;
+  }
+  .action-list .engr-card > :nth-child(even) { justify-self: end; text-align: right; }
+  .action-list summary { cursor: pointer; line-height: 2.75rem; font-weight: 600; }
+  .action-list details[open] { grid-column: 1 / -1; }
+  .action-list .engr-btn { font-size: .9rem; padding: .5rem .75rem; }
+  @media(max-width: 38rem) {
+    .action-list .engr-card { font-size: .9rem; }
+    .action-list .engr-card > details { grid-column: 1 / -1; }
+    .action-list .engr-card > .engr-btn { grid-column: 1 / -1; text-align: center; justify-self: stretch; }
   }
   .action-views a {
     min-height: 2.75rem;

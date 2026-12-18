@@ -80,19 +80,19 @@ const spendByContractor = charts
   <div class="engr-page-head">
     <div>
       <h1>Dashboard</h1>
-      <p class="engr-lead">Organisation totals. Sidebar badges count items awaiting your action.</p>
+      <p class="engr-lead">Organisation totals</p>
     </div>
     {
       (
         <div class="engr-actionbar">
           {can(Astro.locals, 'reports.export') && (
             <a href={canWorkOrders ? '/reports?report=work_orders' : canBills ? '/reports?report=bills' : '/reports'} class="engr-btn engr-btn--secondary">
-              Review and export reports
+              Reports
             </a>
           )}
           {can(Astro.locals, 'requests.create') && (
             <a href="/requests/new" class="engr-btn engr-btn--primary">
-              Raise a request
+              New request
             </a>
           )}
         </div>
@@ -129,8 +129,8 @@ const spendByContractor = charts
                   Open work orders
                 </h2>
                 <p class="engr-card__count">{data.openWorkOrders.count}</p>
-                <p class="engr-card__trend">{data.openWorkOrders.recent} new this week</p>
-                <p class="engr-card__cue">View open work orders &rarr;</p>
+                <p class="engr-card__trend">{data.openWorkOrders.recent} new · last 7 days</p>
+                <span class="engr-card__cue" aria-hidden="true">&rarr;</span>
               </a>
             )}
 
@@ -140,8 +140,8 @@ const spendByContractor = charts
                   Pending cost approvals
                 </h2>
                 <p class="engr-card__count">{data.pendingCostApprovals.count}</p>
-                <p class="engr-card__trend">{data.pendingCostApprovals.recent} new this week</p>
-                <p class="engr-card__cue">View pending costs &rarr;</p>
+                <p class="engr-card__trend">{data.pendingCostApprovals.recent} new · last 7 days</p>
+                <span class="engr-card__cue" aria-hidden="true">&rarr;</span>
               </a>
             )}
 
@@ -151,8 +151,8 @@ const spendByContractor = charts
                   Pending bill approvals
                 </h2>
                 <p class="engr-card__count">{data.pendingBillApprovals.count}</p>
-                <p class="engr-card__trend">{data.pendingBillApprovals.recent} new this week</p>
-                <p class="engr-card__cue">View pending bills &rarr;</p>
+                <p class="engr-card__trend">{data.pendingBillApprovals.recent} new · last 7 days</p>
+                <span class="engr-card__cue" aria-hidden="true">&rarr;</span>
               </a>
             )}
 
@@ -162,8 +162,8 @@ const spendByContractor = charts
                   Upcoming maintenance
                 </h2>
                 <p class="engr-card__count">{data.upcomingPm.count}</p>
-                <p class="engr-card__trend">{data.upcomingPm.recent} due this week</p>
-                <p class="engr-card__cue">Open the maintenance calendar &rarr;</p>
+                <p class="engr-card__trend">{data.upcomingPm.recent} due · next 7 days</p>
+                <span class="engr-card__cue" aria-hidden="true">&rarr;</span>
               </a>
             )}
           </div>

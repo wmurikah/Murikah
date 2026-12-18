@@ -1,3 +1,4 @@
+import { eatDateString } from '../time.ts';
 /**
  * Dashboard analytics. Every query is scoped to the one organisation. Counts are
  * returned raw; money is returned in integer minor units and formatted only at
@@ -45,7 +46,7 @@ interface Bucket {
 // with its inclusive start and exclusive end, so the trend always reaches the
 // present and empty months still appear as a zero point.
 function recentMonths(n: number): Bucket[] {
-  const now = new Date();
+  const now = new Date(eatDateString(new Date()));
   const out: Bucket[] = [];
   for (let i = n - 1; i >= 0; i--) {
     const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
@@ -63,7 +64,7 @@ function recentMonths(n: number): Bucket[] {
 // The n weeks from the current week forward, each Monday-anchored, so the
 // forward-looking maintenance view has a fixed, zero-filled set of columns.
 function comingWeeks(n: number): Bucket[] {
-  const now = new Date();
+  const now = new Date(eatDateString(new Date()));
   const dow = (now.getUTCDay() + 6) % 7; // 0 = Monday
   const monday = new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - dow),
@@ -115,8 +116,8 @@ export async function getDashboardCharts(db: Client, orgId: string): Promise<Das
         args: [orgId],
       },
       {
-        sql: `SELECT substr(created_at, 1, 7) AS ym, COUNT(*) AS n FROM service_requests
-                WHERE org_id = ? AND deleted_at IS NULL AND created_at >= ?
+        sql: `SELECT strftime('%Y-%m', created_at, '+3 hours') AS ym, COUNT(*) AS n FROM service_requests
+                WHERE org_id = ? AND deleted_at IS NULL AND date(created_at, '+3 hours') >= ?
              GROUP BY ym`,
         args: [orgId, months[0].start],
       },

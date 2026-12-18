@@ -42,7 +42,6 @@ if (allowed) {
   <div class="engr-page-head">
     <div>
       <h1>Mileage approvals</h1>
-      <p class="engr-lead">Submitted mileage claims awaiting a decision.</p>
     </div>
   </div>
 
@@ -72,7 +71,7 @@ if (allowed) {
       <div data-register data-engr-list style="display:grid;gap:1.25rem;max-width:44rem">
         {rows.map((r) => (
           <div data-fields={JSON.stringify({ LPO: r.lpoNo, Contractor: r.contractorName, Location: r.referencedStationName ?? 'Not set' })} class="engr-card">
-            {summaries.has('mileage:' + r.id) && <TaskSummary kind="mileage" id={r.id} item={summaries.get('mileage:' + r.id)} button="Review decision" actionLink={`#decision-${r.id}`}/>}
+            {summaries.has('mileage:' + r.id) && <TaskSummary kind="mileage" id={r.id} item={summaries.get('mileage:' + r.id)} button="Review claim" actionLink={`#decision-${r.id}`}/>}
             <p class="engr-card__label">{r.lpoNo}</p>
             <p class="engr-meta">
               <span>

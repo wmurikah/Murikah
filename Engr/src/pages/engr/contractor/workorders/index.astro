@@ -30,7 +30,7 @@ if (allowed) {
   <div class="engr-page-head">
     <div>
       <h1>Contractor inbox</h1>
-      <p class="engr-lead">{actionOnly ? 'Only work orders awaiting your action.' : 'Work orders assigned to you to accept and staff.'}</p>
+      {actionOnly && <p class="engr-lead">Awaiting your action</p>}
     </div>
     {rows.some(r => r.assignmentDueAt && Date.parse(r.assignmentDueAt) < Date.now()) &&
       <a class="engr-btn engr-btn--secondary" href="/workorders?queue=overdue">Overdue assignments</a>}

@@ -519,7 +519,7 @@ test('personal queue uses badge scopes and resolves portal work and cancelled hi
   assert.deepEqual(workHistory(detail).map(s => s.label), ['Created','Cancelled']);
   assert.equal(workHistory({ ...detail, cancelledAt: null }).at(-1)?.at, null);
   assert.equal(historyTime(detail.createdAt)?.local, '2026-01-01 09:00 EAT');
-  assert.equal(historyTime(detail.cancelledAt!)?.utc, '2026-01-01 07:00:00 UTC');
+  assert.equal(historyTime(detail.cancelledAt!)?.precise, '2026-01-01 10:00:00 EAT');
   assert.equal(historyTime('2026-01-01T23:00:00Z')?.local, '2026-01-02 02:00 EAT');
 });
 
@@ -766,6 +766,7 @@ test('Monitoring is scoped, opt-in, and sends once per overdue stage and escalat
   assert.equal(await scanWorkflowAlerts(db, now + 7200000), 1);
   assert.equal(await scanWorkflowAlerts(db, now + 7200000), 0);
   const rows = (await db.execute("SELECT * FROM notifications WHERE entity_id='w'")).rows;
+  for (const row of rows) assert.match(String(row.body), /Due 2026-01-01 04:00 EAT/);
   assert.ok(
     rows.some((r) => r.recipient_contractor_id === 'v' && r.template_key === 'workflow.reminder'),
   );
@@ -997,4 +998,36 @@ test('An invitation in personal tasks cannot show other bidders or internal RFQ 
   assert.equal(actions[0].task?.due,'2026-01-02T20:59:59.000Z');
   assert.equal(actions[0].task?.owner,'Your company');
   assert.doesNotMatch(JSON.stringify(actions),/Other supplier/);
+});
+
+test('Nairobi midnight matches displayed report times, filters and exports', async (t) => {
+  const db = await setup(t);
+  await db.execute(`INSERT INTO work_orders(org_id,wo_no,station_id,created_by,created_at) VALUES
+    ('o','PREVIOUS','s','creator','2026-12-31T20:59:59Z'),
+    ('o','MIDNIGHT','s','creator','2026-12-31T21:00:00Z'),
+    ('o','LAST','s','creator','2027-01-01T20:59:59Z'),
+    ('o','NEXT','s','creator','2027-01-01T21:00:00Z')`);
+  const report = REPORTS.find((r) => r.id === 'work_orders')!;
+  const dates = parseReportDates('2027-01-01', '2027-01-01')!;
+  const load = (query: string) => reportResults(
+    db, 'o', report, dates, 50, reportFilters(report, new URLSearchParams(query))!,
+  );
+  const result = await load('');
+  assert.deepEqual(result.rows.map(row => row[0]), ['LAST', 'MIDNIGHT']);
+  assert.ok(result.rows[1].includes('2027-01-01 00:00:00 EAT'));
+  assert.equal((await load('filter.created_at=2027-01-01+00:00:00+EAT')).count, 1);
+  assert.equal((await load('q=23:59:59+EAT')).count, 1);
+  assert.equal(historyTime('2026-12-31T21:00:00Z')?.localIso, '2027-01-01T00:00:00.000+03:00');
+  for (const format of ['csv', 'xlsx', 'pdf', 'docx']) {
+    const res = await download({
+      request: new Request(
+        'https://demo.test/api/reports/export?report=work_orders&from=2027-01-01&to=2027-01-01&format=' + format,
+      ),
+      locals: { engr: manager },
+    } as Parameters<typeof download>[0]);
+    assert.equal(res.status, 200);
+    const text = await res.text();
+    assert.match(text, /2027-01-01 00:00:00 EAT/);
+    assert.doesNotMatch(text, /UTC|PREVIOUS|NEXT|T21:00:00Z/);
+  }
 });

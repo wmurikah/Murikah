@@ -28,7 +28,6 @@ if (allowed) {
   <div class="engr-adminbar">
     <div>
       <h1>Asset categories</h1>
-      <p class="engr-lead">Groups that classify the assets on each location.</p>
     </div>
     {
       canManage && (
@@ -63,8 +62,6 @@ if (allowed) {
       <EmptyState
         message="No asset categories yet."
         canAct={canManage}
-        actionHref="/admin/asset-categories/new"
-        actionLabel="Add a category"
         hint="Ask an administrator to add a category."
       />
     ) : (
@@ -81,7 +78,7 @@ if (allowed) {
             {rows.map((r) => (
               <tr>
                 <td>
-                  {canManage ? <a href={`/admin/asset-categories/${r.id}`}>{r.code}</a> : r.code}
+                  {canManage ? <a href={`/admin/asset-categories/${r.id}`} aria-label={`${r.code} — Edit category`} title="Edit category">{r.code}</a> : r.code}
                 </td>
                 <td>{r.name}</td>
                 <td>{r.parentName ?? 'Not set'}</td>

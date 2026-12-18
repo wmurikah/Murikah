@@ -1,4 +1,5 @@
 ---
+import EngrIcon from '@/components/engr/EngrIcon.astro';
 import {label,failure} from '@engr/workflow/presentation';
 export const prerender = false;
 
@@ -68,9 +69,8 @@ const canAllocate = hasAllocatePermission && occ != null && !occ.problem && !wor
   <div class="engr-page-head">
     <div>
       <h1>{occ ? occ.scheduleName : 'Occurrence'}</h1>
-      <p class="engr-lead">Scheduled maintenance occurrence.</p>
     </div>
-    <a href="/pm/calendar" class="engr-btn engr-btn--secondary">Back to calendar</a>
+    <a href="/pm/calendar" class="engr-btn engr-btn--secondary engr-icon-btn" aria-label="Back to calendar" title="Back to calendar"><EngrIcon name="back" /></a>
   </div>
 
   {

@@ -59,7 +59,7 @@ if (assignmentsOverdue) rows = overdue;
   <div class="engr-page-head">
     <div>
       <h1>Work orders</h1>
-      <p class="engr-lead">{approvals ? 'Request drafts ready for your approval.' : 'Work orders you can access.'}</p>
+      {approvals && <p class="engr-lead">Drafts awaiting your approval</p>}
     </div>
     {!filtered && !approvals && overdue.length > 0 && (
       <a href="/workorders?queue=overdue" class="engr-btn engr-btn--secondary">Overdue assignments ({overdue.length})</a>
