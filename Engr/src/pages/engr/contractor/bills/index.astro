@@ -32,7 +32,6 @@ if (allowed) {
   <div class="engr-page-head">
     <div>
       <h1>My bills</h1>
-      <p class="engr-lead">Bills you have raised from approved costs.</p>
     </div>
   </div>
 
@@ -53,9 +52,9 @@ if (allowed) {
       <>
         {canCreate && (
           <section class="engr-panel" aria-labelledby="raise-bill">
-            <h2 id="raise-bill">Raise a bill</h2>
+            <h2 id="raise-bill">New bill</h2>
             <p class="engr-field__hint">
-              Start a bill for a period, then attach your approved costs on the bill.
+              Attach approved costs after creation.
             </p>
             <form method="post" action="/api/bills" class="engr-form">
               <div class="engr-field">
@@ -82,7 +81,7 @@ if (allowed) {
               </div>
               <div class="engr-actionbar">
                 <button type="submit" class="engr-btn engr-btn--primary">
-                  Raise bill
+                  Create bill
                 </button>
               </div>
             </form>

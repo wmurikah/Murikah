@@ -1,4 +1,5 @@
 ---
+import EngrIcon from '@/components/engr/EngrIcon.astro';
 export const prerender = false;
 
 /** Create a PM schedule. Gate: pm.create. */
@@ -55,9 +56,8 @@ if (allowed) {
   <div class="engr-page-head">
     <div>
       <h1>New schedule</h1>
-      <p class="engr-lead">Plan recurring maintenance.</p>
     </div>
-    <a href="/pm" class="engr-btn engr-btn--secondary">Back</a>
+    <a href="/pm" class="engr-btn engr-btn--secondary engr-icon-btn" aria-label="Back to maintenance" title="Back to maintenance"><EngrIcon name="back" /></a>
   </div>
 
   {

@@ -19,7 +19,7 @@ const error = Astro.url.searchParams.get('error');
   <div class="engr-page-head">
     <div>
       <h1>Security settings</h1>
-      <p class="engr-lead">Manage sign-in protection for {engr.orgName ?? engr.orgSlug}.</p>
+      <p class="engr-lead">{engr.orgName ?? engr.orgSlug}</p>
     </div>
   </div>
 
@@ -41,8 +41,7 @@ const error = Astro.url.searchParams.get('error');
   <section class="engr-panel" aria-labelledby="mfa-policy-heading">
     <h2 id="mfa-policy-heading">Authenticator requirement</h2>
     <p>
-      Current status: <strong>{enforced ? 'Required' : 'Paused'}</strong> for this organisation. Switch
-      organisations in the sidebar to manage a different organisation.
+      MFA <strong>{enforced ? 'required' : 'paused'}</strong>
     </p>
     <p class="engr-field__hint">
       Pausing MFA allows password-only sign-in and approvals for this organisation. Existing

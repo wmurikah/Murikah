@@ -78,7 +78,6 @@ const eligibility=decideLevel && bill && canSee ? await billEligibility(await ge
   <div class="engr-page-head">
     <div>
       <h1>{bill ? bill.billNo : 'Bill'}</h1>
-      <p class="engr-lead">Contractor bill and its approvals.</p>
     </div>
     <div class="engr-actionbar">
       <a data-register-back href={isContractor ? '/contractor/bills' : '/bills'} class="engr-btn engr-btn--secondary">
@@ -127,12 +126,8 @@ const eligibility=decideLevel && bill && canSee ? await billEligibility(await ge
       </p>
     ) : (
       <>
-        <TaskSummary kind="bill" id={bill.id} actionLink={bill.status==='APPROVED_READY_FOR_PAYMENT'&&can(Astro.locals,'payment.record')?'/payments?focus='+bill.id:eligibility?.ok&&decideLevel===bill.currentLevel?'#bill-decide':canSubmit?'#submit-bill':canAttach&&bill.costs.length&&bill.invoiceRequired?'#invoice-no':canAttach&&billable.length?'#attach-cost':undefined}/>
+        <TaskSummary fallbackStatus={label(bill.status)} kind="bill" id={bill.id} actionLink={bill.status==='APPROVED_READY_FOR_PAYMENT'&&can(Astro.locals,'payment.record')?'/payments?focus='+bill.id:eligibility?.ok&&decideLevel===bill.currentLevel?'#bill-decide':canSubmit?'#submit-bill':canAttach&&bill.costs.length&&bill.invoiceRequired?'#invoice-no':canAttach&&billable.length?'#attach-cost':undefined}/>
         <dl class="engr-detail">
-          <dt>Status</dt>
-          <dd>
-            <span class="engr-pill">{label(bill.status)}</span>
-          </dd>
           <dt>Contractor</dt>
           <dd>{bill.contractorName}</dd>
           <dt>Period</dt>
@@ -155,14 +150,14 @@ const eligibility=decideLevel && bill && canSee ? await billEligibility(await ge
          {isOwner && bill.status==='DRAFT' && <section class="engr-panel">
           <h2>Submission checklist</h2>
           <ol>
-            <li>{bill.costs.length ? 'Approved costs attached' : canAttach && billable.length ? <a href="#attach-cost">Attach an approved cost</a> : <a href="/contractor/costs">Review costs awaiting approval or raise a cost</a>}</li>
-            <li>{bill.invoice ? 'Invoice recorded' : !bill.invoiceRequired ? 'Invoice optional' : !canAttach ? 'Ask a bill creator to attach the invoice.' : bill.costs.length ? <a href="#invoice-no">Add the required invoice and original PDF</a> : 'Attach approved costs to unlock invoice upload.'}</li>
+            <li>{bill.costs.length ? 'Approved costs attached' : canAttach && billable.length ? <a href="#attach-cost">Attach an approved cost</a> : <a href="/contractor/costs">Review costs</a>}</li>
+            <li>{bill.invoice ? 'Invoice recorded' : !bill.invoiceRequired ? 'Invoice optional' : !canAttach ? 'Ask a bill creator to attach the invoice.' : bill.costs.length ? <a href="#invoice-no">Add invoice and PDF</a> : 'Attach costs before uploading.'}</li>
             <li>{canSubmit ? <a href="#submit-bill">Ready to submit</a> : can(Astro.locals,'bill.submit') ? 'Complete the steps above before submitting.' : 'Ask a contractor user with submission rights to submit.'}</li>
           </ol>
         </section>}
-        {bill.invoiceRequired && !bill.invoice && (
+        {bill.invoiceRequired && !bill.invoice && !(isOwner && bill.status==='DRAFT') && (
           <p class="engr-notice">
-            This bill needs the contractor invoice before it can be submitted.
+            Invoice required before submission.
           </p>
         )}
 

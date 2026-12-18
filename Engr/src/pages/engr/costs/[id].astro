@@ -73,7 +73,6 @@ const eligibility=decideLevel && cost && canSee ? await costEligibility(await ge
   <div class="engr-page-head">
     <div>
       <h1>{cost ? `Cost for ${cost.workOrderNo}` : 'Work cost'}</h1>
-      <p class="engr-lead">Contractor cost and its approvals.</p>
     </div>
     <div class="engr-actionbar">
       <a data-register-back href={isContractor ? '/contractor/costs' : '/costs'} class="engr-btn engr-btn--secondary">
@@ -111,12 +110,8 @@ const eligibility=decideLevel && cost && canSee ? await costEligibility(await ge
       </p>
     ) : (
       <>
-        <TaskSummary kind="work_cost" id={cost.id} actionLink={canSubmit?'#submit-cost':editable && can(Astro.locals,'cost.create')?'#item_1_description':eligibility?.ok&&decideLevel===cost.currentLevel?'#cost-decide':undefined}/>
+        <TaskSummary fallbackStatus={label(cost.status)} kind="work_cost" id={cost.id} actionLink={canSubmit?'#submit-cost':editable && can(Astro.locals,'cost.create')?'#item_1_description':eligibility?.ok&&decideLevel===cost.currentLevel?'#cost-decide':undefined}/>
         <dl class="engr-detail">
-          <dt>Status</dt>
-          <dd>
-            <span class="engr-pill">{label(cost.status)}</span>
-          </dd>
           <dt>Contractor</dt>
           <dd>{cost.contractorName}</dd>
           <dt>Basis</dt>

@@ -1,4 +1,5 @@
 ---
+import EngrIcon from '@/components/engr/EngrIcon.astro';
 import {label,failure} from '@engr/workflow/presentation';
 export const prerender = false;
 
@@ -92,9 +93,8 @@ const canCancel =
   <div class="engr-page-head">
     <div>
       <h1>{lpo ? lpo.lpoNo : 'LPO'}</h1>
-      <p class="engr-lead">Local purchase order.</p>
     </div>
-    <a data-register-back href="/lpos" class="engr-btn engr-btn--secondary">Back to LPOs</a>
+    <a data-register-back href="/lpos" class="engr-btn engr-btn--secondary engr-icon-btn" aria-label="Back to LPOs" title="Back to LPOs"><EngrIcon name="back" /></a>
   </div>
 
   {
@@ -121,7 +121,7 @@ const canCancel =
       <p class="engr-empty">That LPO was not found in your organisation.</p>
     ) : (
       <>
-        <TaskSummary kind="lpo" id={lpo.id} actionLink={canSubmit||canApprove||canIssue||canClose?'#lpo-actions':canEdit?'#lpo-attach':'#lpo-wos'}/>
+        <TaskSummary fallbackStatus={label(lpo.status)} kind="lpo" id={lpo.id} button={canSubmit||canApprove||canIssue||canClose?'Review LPO':canEdit?'Add work order':'View work orders'} actionLink={canSubmit||canApprove||canIssue||canClose?'#lpo-actions':canEdit?'#lpo-attach':'#lpo-wos'}/>
         <ol class="engr-progress" aria-label="LPO progress">
          {['Submit','Approve','Issue','Complete work','Close'].map((step,index)=>{
           const current=!lpo.submittedAt?0:!lpo.approvedAt?1:!lpo.issuedAt?2:!allDone?3:lpo.status==='CLOSED'?5:4;
@@ -129,22 +129,12 @@ const canCancel =
          })}
         </ol>
         <dl class="engr-detail">
-          <dt>Status</dt>
-          <dd>
-            <span class="engr-pill">{label(lpo.status)}</span>
-          </dd>
           <dt>Contractor</dt>
           <dd>{lpo.contractorName}</dd>
           <dt>Base location</dt>
           <dd>{lpo.baseStationName ?? 'Not set'}</dd>
           <dt>Total</dt>
           <dd>{formatMoneyMinor(lpo.totalMinor, lpo.currency)}</dd>
-          <dt>Submission</dt>
-          <dd>{lpo.submittedAt ? 'Submitted' : 'Draft'}</dd>
-          <dt>Approval</dt>
-          <dd>{lpo.approvedAt ? 'Approved' : 'Pending'}</dd>
-          <dt>Issue</dt>
-          <dd>{lpo.issuedAt ? 'Issued' : 'Not issued'}</dd>
         </dl>
 
         <section class="engr-panel" aria-labelledby="lpo-wos">

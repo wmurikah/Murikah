@@ -1,4 +1,5 @@
 ---
+import EngrIcon from '@/components/engr/EngrIcon.astro';
 import {failure} from '@engr/workflow/presentation';
 export const prerender = false;
 import EngrLayout from '@/layouts/EngrLayout.astro';
@@ -29,9 +30,9 @@ if (allowed) {
   <div class="engr-page-head">
     <div>
       <h1>Request asset transfer</h1>
-      <p class="engr-lead">The location changes only after approval, dispatch and independent receipt.</p>
+      <p class="engr-lead">Location changes after approval, dispatch and independent receipt.</p>
     </div>
-    <a href="/admin/assets/transfers" class="engr-btn engr-btn--secondary">Back</a>
+    <a href="/admin/assets/transfers" class="engr-btn engr-btn--secondary engr-icon-btn" aria-label="Back to transfers" title="Back to transfers"><EngrIcon name="back" /></a>
   </div>
   {errorCode && <p class="engr-error" role="alert">{failure(errorCode,'Check the asset details and destination before requesting a transfer.')}</p>}
   {!allowed ? <p class="engr-error">You do not have permission to request transfers.</p> : assets.length === 0 ? (

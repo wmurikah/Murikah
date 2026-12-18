@@ -1,4 +1,5 @@
 ---
+import EngrIcon from '@/components/engr/EngrIcon.astro';
 import {label,failure} from '@engr/workflow/presentation';
 export const prerender = false;
 
@@ -132,9 +133,8 @@ const errorMessage = errorCode
   <div class="engr-page-head">
     <div>
       <h1>{detail ? detail.requestNo : 'Request'}</h1>
-      <p class="engr-lead">Service request detail.</p>
     </div>
-    <a data-register-back href="/requests" class="engr-btn engr-btn--secondary">Back to queue</a>
+    <a data-register-back href="/requests" class="engr-btn engr-btn--secondary engr-icon-btn" aria-label="Back to queue" title="Back to queue"><EngrIcon name="back" /></a>
   </div>
 
   {
@@ -154,27 +154,28 @@ const errorMessage = errorCode
       <p class="engr-empty">That request was not found in your organisation.</p>
     ) : (
       <>
-        <TaskSummary kind="service_request" id={detail.id} actionLink={requestAction} />
+        <TaskSummary fallbackStatus={label(status)} kind="service_request" id={detail.id} actionLink={requestAction}
+          button={requestAction === '#review-assignment' ? 'Review assignment'
+            : requestAction === '#engineering-queue' ? 'Assign engineer'
+            : requestAction === '#replacement' ? 'Choose contractor'
+            : requestAction === '#request-quotes' ? 'Request quotes'
+            : requestAction?.startsWith('/rfqs/') ? 'View RFQ' : 'Review request'} />
         <dl class="engr-detail">
           <dt>Location</dt>
           <dd>{detail.stationName} {stationMapUrl(detail) && (
             <a href={stationMapUrl(detail)} target="_blank" rel="noopener noreferrer">Open map pin</a>
           )}</dd>
-          <dt>Asset or equipment</dt>
+          <dt>Asset</dt>
           <dd>{detail.assetName ?? 'Not specified'}</dd>
           <dt>Category</dt>
           <dd>{detail.categoryName ?? 'Not specified'}</dd>
           <dt>Issue</dt>
           <dd>{detail.issue}</dd>
-          <dt>Nature of breakdown</dt>
+          <dt>Details</dt>
           <dd>{detail.natureOfBreakdown ?? 'Not recorded'}</dd>
           <dt>Priority</dt>
           <dd>{detail.priority}</dd>
-          <dt>Status</dt>
-          <dd>
-            <span class="engr-pill">{label(status)}</span>
-          </dd>
-          <dt>Repeat call</dt>
+          <dt>Repeat issue</dt>
           <dd>{detail.isRepeatCall ? 'Yes' : 'No'}</dd>
           <dt>Engineer in charge</dt>
           <dd>{detail.assignedEngineerName ?? 'Engineering manager queue'}</dd>
@@ -228,8 +229,7 @@ const errorMessage = errorCode
             {canManageRouting && (
               <>
                 {' '}
-                <a href="/admin/engineers">Assign an engineer in charge</a> so future requests route
-                automatically.
+                <a href="/admin/engineers">Set up automatic assignment</a>
               </>
             )}
           </section>

@@ -1,3 +1,4 @@
+import { eatDateString } from '../time.ts';
 import type { ReportDefinition } from './catalog';
 
 export type ReportFormat = 'xlsx' | 'docx' | 'pdf' | 'svg' | 'csv';
@@ -143,7 +144,7 @@ function docx(
     ],
     [
       'word/document.xml',
-      `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${paragraph(report.title)}${paragraph(report.description)}${paragraph(`Generated ${new Date().toISOString().slice(0, 10)} · ${rows.length} records`)}${table}<w:sectPr/></w:body></w:document>`,
+      `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${paragraph(report.title)}${paragraph(report.description)}${paragraph(`Generated ${eatDateString(new Date())} · ${rows.length} records`)}${table}<w:sectPr/></w:body></w:document>`,
     ],
   ]);
 }
@@ -163,7 +164,7 @@ function pdf(
   const lines: string[] = [
     report.title,
     report.description,
-    `Generated ${new Date().toISOString().slice(0, 10)} | ${rows.length} records`,
+    `Generated ${eatDateString(new Date())} | ${rows.length} records`,
     '',
   ];
   rows.forEach((row, index) => {
@@ -235,7 +236,7 @@ function svg(
     })
     .join('');
   return encoder.encode(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="510" viewBox="0 0 1000 510"><rect width="1000" height="510" fill="#f9f6ed"/><rect x="0" y="0" width="1000" height="12" fill="#d3aa2d"/><text x="32" y="55" font-size="30" font-family="Arial" font-weight="bold" fill="#0a1735">${xml(report.title)}</text><text x="32" y="86" font-size="16" font-family="Arial" fill="#5a6880">${xml(`${rows.length} records · grouped by ${report.columns[groupIndex].label}`)}</text><g font-family="Arial">${summary}</g><text x="32" y="485" font-size="13" font-family="Arial" fill="#5a6880">Engineering Rhythm · ${new Date().toISOString().slice(0, 10)}</text></svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="510" viewBox="0 0 1000 510"><rect width="1000" height="510" fill="#f9f6ed"/><rect x="0" y="0" width="1000" height="12" fill="#d3aa2d"/><text x="32" y="55" font-size="30" font-family="Arial" font-weight="bold" fill="#0a1735">${xml(report.title)}</text><text x="32" y="86" font-size="16" font-family="Arial" fill="#5a6880">${xml(`${rows.length} records · grouped by ${report.columns[groupIndex].label}`)}</text><g font-family="Arial">${summary}</g><text x="32" y="485" font-size="13" font-family="Arial" fill="#5a6880">Engineering Rhythm · ${eatDateString(new Date())}</text></svg>`,
   );
 }
 

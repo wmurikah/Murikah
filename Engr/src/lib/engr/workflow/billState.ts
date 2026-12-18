@@ -1,3 +1,4 @@
+import { eatParts } from '../time.ts';
 /**
  * Billing ladder: the only writer of bills.status.
  *
@@ -142,7 +143,7 @@ export async function createBill(
   const contractorId = await contractorForUser(db, orgId, ctx.userId);
   if (!contractorId) return { ok: false, code: 'forbidden', message: 'You are not a contractor.' };
 
-  const year = new Date().getUTCFullYear();
+  const year = eatParts(new Date()).year;
   const base = await countBillForYear(db, orgId, year);
   for (let attempt = 0; attempt < 5; attempt++) {
     const billNo = `BILL-${year}-${String(base + 1 + attempt).padStart(4, '0')}`;

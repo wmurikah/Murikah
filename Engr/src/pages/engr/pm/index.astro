@@ -30,7 +30,6 @@ if (allowed) {
   <div class="engr-page-head">
     <div>
       <h1>Preventive maintenance</h1>
-      <p class="engr-lead">Schedules and their next due dates.</p>
     </div>
     <div class="engr-actionbar">
       <a href="/pm/calendar" class="engr-btn engr-btn--secondary">Calendar</a>
@@ -50,7 +49,7 @@ if (allowed) {
         You do not have access to preventive maintenance.
       </p>
     ) : rows.length === 0 ? (
-      <p class="engr-empty">No schedules yet. Create one to plan recurring maintenance.</p>
+      <p class="engr-empty">No schedules yet.</p>
     ) : (
       <div class="engr-tablewrap">
         <table class="engr-table" aria-label="PM schedules">
@@ -80,16 +79,16 @@ if (allowed) {
                 <td>
                   <a href={`/pm/schedules/${r.id}`}>{r.name}</a>
                 </td>
-                <td>{r.stationName ?? 'Any'}</td>
-                <td class="engr-col-lo">{r.contractorName ?? 'Any'}</td>
-                <td class="engr-col-mid">{r.frequency}</td>
+                <td>{r.stationName ?? 'Location required'}</td>
+                <td class="engr-col-lo">{r.contractorName ?? 'Unassigned'}</td>
+                <td class="engr-col-mid">{label(r.frequency)}</td>
                 <td class="engr-num">{shortDate(r.nextDueDate) || 'Not set'}</td>
                 <td class="engr-col-lo">{r.isAutomated ? 'Yes' : 'No'}</td>
                 <td>
                   <span class="engr-status">{label(r.status)}</span>
                 </td>
                 <td>
-                  {r.status==='PAUSED' && <a href={`/pm/schedules/${r.id}`}>{r.problem ? 'Review setup' : 'Awaiting independent activation'}</a>}
+                  {r.status==='PAUSED' && (r.problem || !canActivate || !scheduleMayActivate(engr.userId,r.createdBy)) && <a href={`/pm/schedules/${r.id}`}>{r.problem ? 'Review setup' : 'Awaiting independent activation'}</a>}
                   {(canActivate || canArchive) && (
                     <form
                       method="post"
@@ -113,7 +112,7 @@ if (allowed) {
                           value="resume"
                           class="engr-btn engr-btn--ghost"
                         >
-                          Resume
+                          Activate
                         </button>
                       ) : null}
                       {canArchive && r.status !== 'ARCHIVED' && (

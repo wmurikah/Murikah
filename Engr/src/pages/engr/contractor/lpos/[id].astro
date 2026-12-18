@@ -1,4 +1,5 @@
 ---
+import EngrIcon from '@/components/engr/EngrIcon.astro';
 import {label} from '@engr/workflow/presentation';
 export const prerender = false;
 
@@ -63,9 +64,8 @@ const rateMajor = (rateMinor / 100).toFixed(2);
   <div class="engr-page-head">
     <div>
       <h1>{lpo ? lpo.lpoNo : 'LPO'}</h1>
-      <p class="engr-lead">Your LPO and mileage claim.</p>
     </div>
-    <a data-register-back href="/contractor/lpos" class="engr-btn engr-btn--secondary">Back</a>
+    <a data-register-back href="/contractor/lpos" class="engr-btn engr-btn--secondary engr-icon-btn" aria-label="Back to LPOs" title="Back to LPOs"><EngrIcon name="back" /></a>
   </div>
 
   {

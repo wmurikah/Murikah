@@ -1,3 +1,4 @@
+import { eatParts } from '../time.ts';
 /**
  * RFQ award and procurement sign-off.
  *
@@ -199,7 +200,7 @@ async function createWorkOrderFromQuote(
   procurement: boolean,
   version?: string,
 ): Promise<AwardedOrError> {
-  const year = new Date().getUTCFullYear();
+  const year = eatParts(new Date()).year;
   const base = await countWoForYear(db, actor.orgId, year);
   const now = new Date().toISOString();
 

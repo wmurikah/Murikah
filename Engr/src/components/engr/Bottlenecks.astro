@@ -18,12 +18,12 @@ const rows =
 ---
 
 <section class="engr-panel" id="bottlenecks">
-  <h2>Operational bottlenecks</h2>
-  <p>Open a record to review available actions. Age runs from the latest stage update.</p>
+  <h2 class="engr-vh">Operational bottlenecks</h2>
+  <p>Age starts at the latest stage change.</p>
   <nav aria-label="Monitor workflow" class="engr-actionbar">
     <a
       href="/actions?view=operations#bottlenecks"
-      aria-current={rows === tasks ? 'page' : undefined}>All open steps ({tasks.length})</a
+      aria-current={rows === tasks ? 'page' : undefined}>All ({tasks.length})</a
     >
     <a
       href="/actions?view=operations&delays=overdue#bottlenecks"
@@ -50,14 +50,14 @@ const rows =
             <tr>
               <>
                 <th>Record</th>
-                <th>SLA status</th>
+                <th>SLA</th>
                 <th>Module</th>
                 <th>Status</th>
-                <th>Responsible party</th>
+                <th>Owner</th>
                 <th>Next action</th>
                 <th>Age</th>
                 <th>Deadline</th>
-                <th>Escalation owner</th>
+                <th>Escalate to</th>
               </>
             </tr>
           </thead>
@@ -66,7 +66,7 @@ const rows =
               <tr>
                 <td data-filter-value={t.ref}>
                   <a class="engr-record-link" href={t.href}>
-                    Open {t.ref}
+                    {t.ref}
                   </a>
                 </td>
                 <td class:list={[{ 'engr-late': t.due && Date.parse(t.due) < now }]}>
@@ -77,7 +77,7 @@ const rows =
                 <td>{t.owner}</td>
                 <td class="engr-wrap">{t.action}</td>
                 <td title={historyTime(t.since)?.local}>{relativeAge(t.since)}</td>
-                <td>{t.due ? historyTime(t.due)?.local : 'No deadline set'}</td>
+                <td>{t.due ? historyTime(t.due)?.local : 'None'}</td>
                 <td>{t.escalation}</td>
               </tr>
             ))}

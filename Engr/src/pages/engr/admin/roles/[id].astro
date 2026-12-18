@@ -1,4 +1,5 @@
 ---
+import EngrIcon from '@/components/engr/EngrIcon.astro';
 export const prerender = false;
 
 /**
@@ -67,15 +68,8 @@ const moduleLabel = (m: string) => MODULE_LABELS[m] ?? titleCase(m);
   <div class="engr-page-head">
     <div>
       <h1>{isNew ? 'New role' : `Edit ${displayLocationTerminology(role?.name ?? 'role')}`}</h1>
-      <p class="engr-lead">
-        {
-          isNew
-            ? 'A custom role for this organisation.'
-            : 'Choose what this role may do, grouped by module.'
-        }
-      </p>
     </div>
-    <a href="/admin/roles" class="engr-btn engr-btn--secondary">Back to roles</a>
+    <a href="/admin/roles" class="engr-btn engr-btn--secondary engr-icon-btn" aria-label="Back to roles" title="Back to roles"><EngrIcon name="back" /></a>
   </div>
 
   {

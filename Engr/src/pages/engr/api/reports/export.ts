@@ -1,3 +1,4 @@
+import { eatDateString } from '@engr/time';
 export const prerender = false;
 
 import type { APIRoute } from 'astro';
@@ -56,7 +57,7 @@ export const GET: APIRoute = async ({ request, locals }) => {
       },
     );
   const { body, contentType } = renderReport(report, rows, format);
-  const day = new Date().toISOString().slice(0, 10);
+  const day = eatDateString(new Date());
   return new Response(Uint8Array.from(body).buffer, {
     headers: {
       'content-type': contentType,

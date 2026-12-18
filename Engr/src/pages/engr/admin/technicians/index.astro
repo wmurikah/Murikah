@@ -35,7 +35,6 @@ if (allowed) {
   <div class="engr-adminbar">
     <div>
       <h1>Technicians</h1>
-      <p class="engr-lead">People who carry out work on behalf of a contractor.</p>
     </div>
     {
       canManage && (
@@ -70,8 +69,6 @@ if (allowed) {
       <EmptyState
         message="No technicians are set up yet."
         canAct={canManage}
-        actionHref="/admin/technicians/new"
-        actionLabel="Add a technician"
         hint="Ask an administrator to add a technician."
       />
     ) : (
@@ -90,7 +87,7 @@ if (allowed) {
             {rows.map((r) => (
               <tr>
                 <td>
-                  {canManage ? <a href={`/admin/technicians/${r.id}`}>{r.fullName}</a> : r.fullName}
+                  {canManage ? <a href={`/admin/technicians/${r.id}`} aria-label={`${r.fullName} — Edit technician`} title="Edit technician">{r.fullName}</a> : r.fullName}
                 </td>
                 <td>{r.contractorName}</td>
                 <td>{r.phone ?? 'Not set'}</td>

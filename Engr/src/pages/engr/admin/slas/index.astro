@@ -30,7 +30,6 @@ if (allowed) {
   <div class="engr-adminbar">
     <div>
       <h1>SLAs</h1>
-      <p class="engr-lead">Response, technician assignment and resolution targets.</p>
     </div>
     {
       canManage && (
@@ -65,8 +64,6 @@ if (allowed) {
       <EmptyState
         message="No SLAs are set up yet."
         canAct={canManage}
-        actionHref="/admin/slas/new"
-        actionLabel="Add an SLA"
         hint="Ask an administrator to add an SLA."
       />
     ) : (
@@ -84,7 +81,7 @@ if (allowed) {
           <tbody>
             {rows.map((r) => (
               <tr>
-                <td>{canManage ? <a href={`/admin/slas/${r.id}`}>{r.name}</a> : r.name}</td>
+                <td>{canManage ? <a href={`/admin/slas/${r.id}`} aria-label={`${r.name} — Edit SLA`} title="Edit SLA">{r.name}</a> : r.name}</td>
                 <td>{r.responseHours ?? 'Not set'}</td>
                 <td>{r.assignmentHours ?? 'Not set'}</td>
                 <td>{r.resolutionHours ?? 'Not set'}</td>

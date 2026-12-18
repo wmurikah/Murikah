@@ -33,7 +33,6 @@ if (allowed) {
   <div class="engr-adminbar">
     <div>
       <h1>Users</h1>
-      <p class="engr-lead">People who can sign in and take part in the work.</p>
     </div>
     {
       canInvite && (
@@ -68,8 +67,6 @@ if (allowed) {
       <EmptyState
         message="No users yet."
         canAct={canInvite}
-        actionHref="/admin/users/new"
-        actionLabel="Add a user"
         hint="Ask an administrator to add a user."
       />
     ) : (
@@ -89,7 +86,7 @@ if (allowed) {
                 <td>
                   {canManage &&
                   mayManageTargetUser(managementScope, r.roleCodes, r.isPlatformOwner) ? (
-                    <a href={`/admin/users/${r.id}`}>{r.fullName}</a>
+                    <a href={`/admin/users/${r.id}`} aria-label={`${r.fullName} — Edit user`} title="Edit user">{r.fullName}</a>
                   ) : (
                     r.fullName
                   )}

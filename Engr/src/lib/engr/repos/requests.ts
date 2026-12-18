@@ -1,3 +1,4 @@
+import { eatParts } from '../time.ts';
 /**
  * Service request queries, every one scoped by org_id. The org id is supplied
  * by the caller from the verified session (locals.engr.orgId), never from the
@@ -137,11 +138,11 @@ export async function listQueue(
     args.push(filters.station);
   }
   if (filters.from) {
-    where += ' AND sr.created_at >= ?';
+    where += " AND date(sr.created_at, '+3 hours') >= ?";
     args.push(filters.from);
   }
   if (filters.to) {
-    where += ' AND sr.created_at < ?';
+    where += " AND date(sr.created_at, '+3 hours') < ?";
     args.push(filters.to);
   }
   args.push(limit);
@@ -329,7 +330,7 @@ export async function createRequest(
   db: Client,
   input: CreateRequestInput,
 ): Promise<CreatedRequest> {
-  const year = new Date().getUTCFullYear();
+  const year = eatParts(new Date()).year;
   const base = await countForYear(db, input.orgId, year);
 
   for (let attempt = 0; attempt < 5; attempt++) {

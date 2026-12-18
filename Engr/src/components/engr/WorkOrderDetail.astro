@@ -66,20 +66,17 @@ const jobCardFiles = actor.perms.includes('jobcard.view')
   : [];
 const pin = stationMapUrl(wo);
 const reviewing = has('confirm_closure') || has('reopen');
-function primaryAction() {
-  if (review?.href) return [review.href, 'Review assignment'];
-  if (has('assign_technician')) return ['#assign-technician', 'Assign technician'];
-  if (reviewing) return ['#review-work', 'Review work'];
-  if (has('contractor_accept') && has('contractor_reject')) return ['#respond-order', 'Review order'];
-  if (has('technician_accept') || has('technician_reject')) return ['#assignment-decision', 'Review assignment'];
-  if (has('submit_jsa_request_arrival') && !wo.arrivalPending) return ['#safety-arrival', 'Review safety and arrival'];
-  if (has('confirm_arrival') && wo.arrivalPending) return ['#confirm-arrival', 'Review arrival'];
-  if (has('start_work')) return ['#start-work', 'Review on-site work'];
-  if (has('submit_jobcard_request_closure')) return ['#complete-job', 'Complete job'];
-  if (reminder?.code === 'ready') return ['#remind-contractor', 'Review reminder'];
-  return [];
-}
-const [actionLink, button] = primaryAction();
+const finished = ['CLOSED', 'CANCELLED', 'CONTRACTOR_REJECTED'].includes(wo.status);
+const originalRequest = wo.requestId && actor.perms.includes('requests.view');
+const originalVisit = wo.pmOccurrenceId && actor.perms.includes('pm.view');
+const needsPermission = wo.status === 'CONTRACTOR_ACCEPTED' &&
+  wo.contractorPortalUserId === actor.userId && !has('assign_technician');
+const showFollowUp = wo.status === 'CONTRACTOR_REJECTED' ||
+  (wo.status === 'CANCELLED' && (originalRequest || originalVisit)) ||
+  reminder || reminderResult === 'conflict' || needsPermission;
+const inlineAction = Boolean(review?.href || reminder?.code === 'ready' || actions.some(
+  action => action !== 'cancel' && !(action === 'submit_jsa_request_arrival' && wo.arrivalPending)
+));
 const errorMessage =
   errorCode === 'technician'
     ? 'That technician is unavailable. Choose an active member of your team with a linked Technician account.'
@@ -104,18 +101,7 @@ const errorMessage =
   )
 }
 
-<div class="engr-actionbar">
-  <a class="engr-btn engr-btn--secondary" data-astro-reload href={`/workorders/${wo.id}/print`}
-    >Print / Save PDF</a
-  >
-  {
-    pin && (
-      <a href={pin} target="_blank" rel="noopener noreferrer">
-        Open location pin
-      </a>
-    )
-  }
-</div>
+{pin && <a class="engr-link" href={pin} target="_blank" rel="noopener noreferrer">Open map</a>}
 {
   wo.scope && (
     <p>
@@ -124,17 +110,14 @@ const errorMessage =
   )
 }
 {wo.breakdown && <p>{wo.breakdown}</p>}
-<TaskSummary kind="work_order" id={wo.id} actionLink={actionLink} button={button} />
+<TaskSummary kind="work_order" id={wo.id} inlineAction={inlineAction} />
 
 {
-  review && (
+  review && (review.creator || review.blocked || review.href) && (
     <section class="engr-panel">
-      <h2>Awaiting manager approval</h2>
-      <p>An engineering manager must review the proposed contractor and release this order.</p>
       {review.creator && (
         <p>
-          You prepared this draft. Another manager must approve it before the contractor is
-          notified.
+          Another manager must approve your draft before we notify the contractor.
         </p>
       )}
       {review.blocked && (
@@ -153,13 +136,13 @@ const errorMessage =
     </section>
   )
 }
-<p class="engr-meta">
+<p class="engr-meta engr-wo-facts">
   {
-    !review && (
+    finished && (
       <span>
         Status{' '}
         <strong>
-          {wo.arrivalPending ? 'Awaiting arrival confirmation' : workStatus(wo.status)}
+          {workStatus(wo.status)}
         </strong>
       </span>
     )
@@ -191,21 +174,20 @@ const errorMessage =
 </p>
 
 {
-  !review && (
+  !review && showFollowUp && (
     <section class="engr-panel" aria-label="Work order progress">
-      <h2>{['CLOSED', 'CANCELLED'].includes(wo.status) ? owner : `Next step · ${owner}`}</h2>
-       {['CONTRACTOR_REJECTED','CANCELLED'].includes(wo.status) && wo.requestId && actor.perms.includes('requests.view') &&
+      {wo.status === 'CONTRACTOR_REJECTED' && <h2>{owner}</h2>}
+       {['CONTRACTOR_REJECTED','CANCELLED'].includes(wo.status) && originalRequest &&
         <a class="engr-btn engr-btn--secondary" href={`/requests/${wo.requestId}`}>Review original request</a>}
-      {['CONTRACTOR_REJECTED','CANCELLED'].includes(wo.status) && wo.pmOccurrenceId && actor.perms.includes('pm.view') &&
+      {['CONTRACTOR_REJECTED','CANCELLED'].includes(wo.status) && originalVisit &&
         <a class="engr-btn engr-btn--secondary" href={`/pm/occurrences/${wo.pmOccurrenceId}`}>Review maintenance visit</a>}
-      <p>{has('assign_technician') ? 'Choose a technician below to send the assignment for acceptance.' : instruction}</p>
-      {wo.status === 'CONTRACTOR_ACCEPTED' && wo.contractorPortalUserId === actor.userId &&
-        !has('assign_technician') && <p>Ask an administrator for permission to assign technicians.</p>}
+      {wo.status === 'CONTRACTOR_REJECTED' && <p>{instruction}</p>}
+      {needsPermission && <p>Ask an administrator for permission to assign technicians.</p>}
       {reminderResult === 'conflict' && <p role="alert">This order changed. Check the current assignment before sending a reminder.</p>}
       {reminder?.code === 'ready' && (
         <form id="remind-contractor" class="engr-actionbar" method="post" action={`${api}/assignment-reminder`}>
           <input type="hidden" name="contractor_id" value={reminder.recipient} />
-          <button class="engr-btn engr-btn--secondary" type="submit">Remind {reminder.name} to assign a technician</button>
+          <button class="engr-btn engr-btn--secondary" type="submit">Remind {reminder.name}</button>
         </form>
       )}
       {reminder?.code === 'blocked' && (
@@ -222,12 +204,87 @@ const errorMessage =
 }
 
 {
+  (has('technician_accept') || has('technician_reject')) && (
+    <div class="engr-panel">
+      <h2 id="assignment-decision" class="engr-vh">Assignment decision</h2>
+      <div class="engr-actionbar">
+        <form method="post" action={`${api}/technician-decision`}>
+          <input type="hidden" name="decision" value="accept" />
+          <button type="submit" class="engr-btn engr-btn--primary">
+            Accept assignment
+          </button>
+        </form>
+      </div>
+      <details class="engr-disclosure">
+        <summary>Decline assignment</summary>
+        <form method="post" action={`${api}/technician-decision`} class="engr-form">
+          <input type="hidden" name="decision" value="reject" />
+          <div class="engr-field">
+            <label for="td-reason">Reason for declining</label>
+            <textarea id="td-reason" class="engr-textarea" name="reason" maxlength="500" />
+          </div>
+          <div class="engr-actionbar">
+            <button type="submit" class="engr-btn engr-btn--danger">
+              Confirm decline
+            </button>
+          </div>
+        </form>
+      </details>
+    </div>
+  )
+}
+
+{
+  has('submit_jsa_request_arrival') && (
+    <div class="engr-panel">
+      <h2 id="safety-arrival">Safety analysis and arrival</h2>
+      {wo.arrivalPending ? (
+        <p class="engr-notice">Arrival confirmation is pending with the location manager.</p>
+      ) : (
+        <form method="post" action={`${api}/jsa`} class="engr-form">
+          <div class="engr-field">
+            <label for="jsa-summary">Task summary</label>
+            <input id="jsa-summary" class="engr-input" name="summary" maxlength="200" />
+          </div>
+          <div class="engr-field">
+            <label for="jsa-hazards">Hazards identified</label>
+            <textarea id="jsa-hazards" class="engr-textarea" name="hazards" maxlength="1000" />
+          </div>
+          <div class="engr-field">
+            <label for="jsa-controls">Controls in place</label>
+            <textarea id="jsa-controls" class="engr-textarea" name="controls" maxlength="1000" />
+          </div>
+          <div class="engr-actionbar">
+            <button type="submit" class="engr-btn engr-btn--primary">
+              Submit JSA and request arrival
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  )
+}
+
+{
+  has('confirm_arrival') && wo.arrivalPending && (
+    <div class="engr-panel">
+      <h2 id="confirm-arrival">Is {wo.technicianName ?? 'the technician'} on site?</h2>
+      <form method="post" action={`${api}/confirm-arrival`} class="engr-actionbar">
+        <button type="submit" class="engr-btn engr-btn--primary">
+          Confirm arrival
+        </button>
+      </form>
+    </div>
+  )
+}
+
+{
   has('assign_technician') && (
     <section id="assign-technician" tabindex="-1" class="engr-panel" style="scroll-margin-top:5rem">
       <h2>Assign a technician</h2>
       {technicians.length === 0 ? (
         <>
-          <p>No technician is ready for assignment. Each technician needs an active record on your team and a linked, active Technician account.</p>
+          <p>No eligible technician. Check the team record and linked account are both active.</p>
           {canManageTeam ? (
             <div class="engr-actionbar">
               <a class="engr-btn engr-btn--primary" href={`/admin/technicians/new?order=${encodeURIComponent(wo.id)}`}>Add technician</a>
@@ -544,81 +601,10 @@ const errorMessage =
   )
 }
 
-<h2 class="engr-card__label" style="margin-top:1.5rem">Timeline</h2>
-<WorkOrderTimeline wo={wo} />
-
-{
-  (has('technician_accept') || has('technician_reject')) && (
-    <div class="engr-panel">
-      <h2 id="assignment-decision">Your assignment</h2>
-      <div class="engr-actionbar">
-        <form method="post" action={`${api}/technician-decision`}>
-          <input type="hidden" name="decision" value="accept" />
-          <button type="submit" class="engr-btn engr-btn--primary">
-            Accept assignment
-          </button>
-        </form>
-      </div>
-      <form method="post" action={`${api}/technician-decision`} class="engr-form">
-        <input type="hidden" name="decision" value="reject" />
-        <div class="engr-field">
-          <label for="td-reason">Reason for declining</label>
-          <textarea id="td-reason" class="engr-textarea" name="reason" maxlength="500" />
-        </div>
-        <div class="engr-actionbar">
-          <button type="submit" class="engr-btn engr-btn--danger">
-            Decline assignment
-          </button>
-        </div>
-      </form>
-    </div>
-  )
-}
-
-{
-  has('submit_jsa_request_arrival') && (
-    <div class="engr-panel">
-      <h2 id="safety-arrival">Safety analysis and arrival</h2>
-      {wo.arrivalPending ? (
-        <p class="engr-notice">Arrival confirmation is pending with the location manager.</p>
-      ) : (
-        <form method="post" action={`${api}/jsa`} class="engr-form">
-          <div class="engr-field">
-            <label for="jsa-summary">Task summary</label>
-            <input id="jsa-summary" class="engr-input" name="summary" maxlength="200" />
-          </div>
-          <div class="engr-field">
-            <label for="jsa-hazards">Hazards identified</label>
-            <textarea id="jsa-hazards" class="engr-textarea" name="hazards" maxlength="1000" />
-          </div>
-          <div class="engr-field">
-            <label for="jsa-controls">Controls in place</label>
-            <textarea id="jsa-controls" class="engr-textarea" name="controls" maxlength="1000" />
-          </div>
-          <div class="engr-actionbar">
-            <button type="submit" class="engr-btn engr-btn--primary">
-              Submit JSA and request arrival
-            </button>
-          </div>
-        </form>
-      )}
-    </div>
-  )
-}
-
-{
-  has('confirm_arrival') && wo.arrivalPending && (
-    <div class="engr-panel">
-      <h2 id="confirm-arrival">Confirm arrival</h2>
-      <p class="engr-lead">The technician has requested arrival confirmation at this location.</p>
-      <form method="post" action={`${api}/confirm-arrival`} class="engr-actionbar">
-        <button type="submit" class="engr-btn engr-btn--primary">
-          Confirm arrival
-        </button>
-      </form>
-    </div>
-  )
-}
+<details class="engr-disclosure" open={finished}>
+  <summary>Timeline</summary>
+  <WorkOrderTimeline wo={wo} />
+</details>
 
 {
   has('cancel') && (

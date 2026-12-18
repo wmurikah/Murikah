@@ -36,7 +36,6 @@ if (allowed) {
   <div class="engr-adminbar">
     <div>
       <h1>Roles</h1>
-      <p class="engr-lead">What each role may do in this organisation.</p>
     </div>
     {
       canManage && (
@@ -71,8 +70,6 @@ if (allowed) {
       <EmptyState
         message="No roles yet."
         canAct={canManage}
-        actionHref="/admin/roles/new"
-        actionLabel="Add a role"
       />
     ) : (
       <div class="engr-tablewrap">
@@ -90,7 +87,7 @@ if (allowed) {
               <tr>
                 <td>
                   {canManage && mayManageRoleCode(managementScope, r.code) ? (
-                    <a href={`/admin/roles/${r.id}`}>{displayLocationTerminology(r.name)}</a>
+                    <a href={`/admin/roles/${r.id}`} aria-label={`${displayLocationTerminology(r.name)} — Edit role`} title="Edit role">{displayLocationTerminology(r.name)}</a>
                   ) : (
                     displayLocationTerminology(r.name)
                   )}

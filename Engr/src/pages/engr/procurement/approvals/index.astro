@@ -38,7 +38,7 @@ const mayAct = (row: PendingProcurementRow): boolean =>
   <div class="engr-page-head">
     <div>
       <h1>Procurement approvals</h1>
-      <p class="engr-lead">Above-threshold awards awaiting a second approver.</p>
+      <p class="engr-lead">Awards requiring independent approval</p>
     </div>
   </div>
 
@@ -77,7 +77,7 @@ const mayAct = (row: PendingProcurementRow): boolean =>
       <div data-register data-engr-list style="display:grid;gap:1.25rem;max-width:44rem">
         {rows.map((r) => (
           <div data-fields={JSON.stringify({ RFQ: r.rfqNo, Request: r.requestNo, Location: r.stationName, Contractor: r.selectedContractorName ?? 'None' })} class="engr-card">
-            {summaries.has('rfq:' + r.id) && <TaskSummary kind="rfq" id={r.id} item={summaries.get('rfq:' + r.id)} button="Review decision" actionLink={mayAct(r) ? `#decision-${r.id}` : undefined}/>}
+            {summaries.has('rfq:' + r.id) && <TaskSummary kind="rfq" id={r.id} item={summaries.get('rfq:' + r.id)} button="Review award" actionLink={mayAct(r) ? `#decision-${r.id}` : undefined}/>}
             <p class="engr-card__label">{r.rfqNo}</p>
             <p class="engr-meta">
               <span>

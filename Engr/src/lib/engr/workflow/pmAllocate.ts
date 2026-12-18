@@ -1,3 +1,4 @@
+import { eatParts } from '../time.ts';
 /**
  * Allocate a PM occurrence into the work-order spine. This creates the work
  * order at CONTRACTOR_NOTIFIED, the same entry point as a direct predefined-rate
@@ -101,7 +102,7 @@ export async function allocateOccurrence(
   const stationId = occ.stationId;
   const contractorId = occ.contractorId;
 
-  const year = new Date().getUTCFullYear();
+  const year = eatParts(new Date()).year;
   const base = await countWoForYear(db, orgId, year);
   const now = new Date().toISOString();
 

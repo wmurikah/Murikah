@@ -29,7 +29,6 @@ if (allowed) {
   <div class="engr-adminbar">
     <div>
       <h1>Rate cards</h1>
-      <p class="engr-lead">Agreed rates used when pricing work.</p>
     </div>
     {
       canManage && (
@@ -64,8 +63,6 @@ if (allowed) {
       <EmptyState
         message="No rate cards yet."
         canAct={canManage}
-        actionHref="/admin/rate-cards/new"
-        actionLabel="Add a rate card"
         hint="Ask an administrator to add a rate card."
       />
     ) : (
@@ -87,7 +84,7 @@ if (allowed) {
           <tbody>
             {rows.map((r) => (
               <tr>
-                <td>{canManage ? <a href={`/admin/rate-cards/${r.id}`}>{r.name}</a> : r.name}</td>
+                <td>{canManage ? <a href={`/admin/rate-cards/${r.id}`} aria-label={`${r.name} — Edit rate card`} title="Edit rate card">{r.name}</a> : r.name}</td>
                 <td>{r.contractorName ?? 'Org-wide'}</td>
                 <td class="engr-col-lo">{r.currency}</td>
                 <td class="engr-num">{r.itemCount}</td>

@@ -44,6 +44,7 @@ export function historyTime(at: string) {
   return {
     iso,
     local: local.slice(0, 16).replace('T', ' ') + ' EAT',
-    utc: iso.slice(0, 19).replace('T', ' ') + ' UTC',
+    precise: local.slice(0, 19).replace('T', ' ') + ' EAT',
+    localIso: local.slice(0, -1) + '+03:00',
   };
 }

@@ -59,9 +59,9 @@ const currentFrequency = s?.frequency ?? 'MONTHLY';
   </div>
 
   <div class="engr-field">
-    <label for="pm-station">Location</label>
-    <select id="pm-station" class="engr-select" name="station_id">
-      <option value="">Choose a location (required)</option>
+    <label for="pm-station">Location (required)</label>
+    <select id="pm-station" class="engr-select" name="station_id" required>
+      <option value="">Choose a location</option>
       {
         stations.map((o) => (
           <option value={o.id} selected={s?.stationId === o.id}>
@@ -73,18 +73,18 @@ const currentFrequency = s?.frequency ?? 'MONTHLY';
   </div>
 
   <div class="engr-field">
-    <label for="pm-asset">Specific asset (optional)</label>
+    <label for="pm-asset">Asset (optional)</label>
     <select id="pm-asset" class="engr-select" name="asset_id">
-      <option value="">Not linked to an individual asset</option>
+      <option value="">None</option>
       {assets.map((a) => (
         <option value={a.id} data-station-id={a.stationId} selected={s?.assetId === a.id}>{a.label}</option>
       ))}
     </select>
-    <p class="engr-field__hint">If selected, choose the same location where this asset currently belongs.</p>
+    <p class="engr-field__hint">The asset must belong to this location.</p>
   </div>
 
   <div class="engr-field">
-    <label for="pm-category">Asset category</label>
+    <label for="pm-category">Category (optional)</label>
     <select id="pm-category" class="engr-select" name="category_id">
       <option value="">Not set</option>
       {
@@ -95,7 +95,6 @@ const currentFrequency = s?.frequency ?? 'MONTHLY';
         ))
       }
     </select>
-    <p class="engr-field__hint">Choose a location, a category, or both.</p>
   </div>
 
   <div class="engr-field">

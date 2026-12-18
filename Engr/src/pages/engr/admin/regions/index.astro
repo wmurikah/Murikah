@@ -28,7 +28,6 @@ if (allowed) {
   <div class="engr-adminbar">
     <div>
       <h1>Regions</h1>
-      <p class="engr-lead">Areas that group stations for setup.</p>
     </div>
     {
       canManage && (
@@ -63,8 +62,6 @@ if (allowed) {
       <EmptyState
         message="No regions are set up yet."
         canAct={canManage}
-        actionHref="/admin/regions/new"
-        actionLabel="Add a region"
         hint="Ask an administrator to add a region."
       />
     ) : (
@@ -80,7 +77,7 @@ if (allowed) {
           <tbody>
             {rows.map((r) => (
               <tr>
-                <td>{canManage ? <a href={`/admin/regions/${r.id}`}>{r.name}</a> : r.name}</td>
+                <td>{canManage ? <a href={`/admin/regions/${r.id}`} aria-label={`${r.name} — Edit region`} title="Edit region">{r.name}</a> : r.name}</td>
                 <td>{r.code ?? 'Not set'}</td>
                 <td>{r.affiliateName}</td>
               </tr>

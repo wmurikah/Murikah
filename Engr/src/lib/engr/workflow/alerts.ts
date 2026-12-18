@@ -1,3 +1,4 @@
+import { historyTime } from '../workHistory.ts';
 import type { Client } from '@libsql/client/web';
 import { enqueue, type SqlExecutor, type RecipientType } from '../notify.ts';
 import { usersWithPermission } from '../repos/approvers.ts';
@@ -154,6 +155,7 @@ async function deliver(db: Client, org: string, original: Task, now: number) {
       await tx.rollback();
       return false;
     }
+    const deadline = historyTime(t.due)?.local;
     for (const target of targets) {
       await enqueue(tx, org, {
         ...target,
@@ -161,10 +163,13 @@ async function deliver(db: Client, org: string, original: Task, now: number) {
         entityId: t.id,
         templateKey: late ? 'workflow.escalation' : 'workflow.reminder',
         subject: (late ? 'Escalation · ' : 'Overdue · ') + t.ref,
-        body:
+        body: [
+          `${modules[t.kind][0]} · ${t.status}.`,
+          deadline && `Due ${deadline}.`,
           late || fallback
-            ? `${modules[t.kind][0]} · ${t.status}. Follow up with ${t.owner} about this overdue step. Approval restrictions still apply.`
-            : `${modules[t.kind][0]} · ${t.status}. ${t.action.replace(/\.$/, '')}.`,
+            ? `Follow up with ${t.owner}. Approval restrictions still apply.`
+            : `${t.action.replace(/\.$/, '')}.`,
+        ].filter(Boolean).join(' '),
       });
     }
     await tx.execute({

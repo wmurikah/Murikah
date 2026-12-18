@@ -9,10 +9,7 @@ const stamp = Astro.props.at && historyTime(Astro.props.at);
 
 {
   stamp ? (
-    <time datetime={stamp.iso}>
-      {stamp.local}
-      <small style="display:block">{stamp.utc}</small>
-    </time>
+    <time datetime={stamp.localIso}>{stamp.precise}</time>
   ) : (
     'Time unavailable'
   )

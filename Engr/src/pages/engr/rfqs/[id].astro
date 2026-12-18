@@ -1,4 +1,5 @@
 ---
+import EngrIcon from '@/components/engr/EngrIcon.astro';
 import {label,failure} from '@engr/workflow/presentation';
 export const prerender = false;
 
@@ -9,7 +10,7 @@ export const prerender = false;
  * at or below the threshold creates the work order; above it the RFQ goes to
  * procurement. Once awarded, a link to the work order is shown.
  */
-import {rfqStage,slaText,dueTime} from '@engr/workflow/presentation';
+import {dueTime,slaText} from '@engr/workflow/presentation';
 import TaskSummary from '@/components/engr/TaskSummary.astro';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getEngrEnv } from '@engr/env';
@@ -59,9 +60,8 @@ const rfqId = rfq?.id ?? '';
   <div class="engr-page-head">
     <div>
       <h1>{rfq ? rfq.rfqNo : 'RFQ'}</h1>
-      <p class="engr-lead">Request for quotation.</p>
     </div>
-    <a data-register-back href="/rfqs" class="engr-btn engr-btn--secondary">Back to RFQs</a>
+    <a data-register-back href="/rfqs" class="engr-btn engr-btn--secondary engr-icon-btn" aria-label="Back to RFQs" title="Back to RFQs"><EngrIcon name="back" /></a>
   </div>
 
   {
@@ -88,12 +88,8 @@ const rfqId = rfq?.id ?? '';
       <p class="engr-empty">That RFQ was not found in your organisation.</p>
     ) : (
       <>
-        <TaskSummary kind="rfq" id={rfq.id} actionLink={isOpen?submittedQuotes.length?'#rfq-quotes':'#rfq-invites':isDraft&&canSubmit&&isMaker?'#submit-rfq':awaitingRelease&&canRelease&&canMakerRelease?'#release-rfq':rfq.status==='SENT_TO_PROCUREMENT' && canAward?'/procurement/approvals?focus='+rfq.id:undefined}/>
+        <TaskSummary fallbackStatus={label(rfq.status)} kind="rfq" id={rfq.id} button={isOpen ? submittedQuotes.length ? 'View quotes' : 'View invitations' : 'Review RFQ'} actionLink={isOpen?submittedQuotes.length?'#rfq-quotes':'#rfq-invites':isDraft&&canSubmit&&isMaker?'#submit-rfq':awaitingRelease&&canRelease&&canMakerRelease?'#release-rfq':rfq.status==='SENT_TO_PROCUREMENT' && canAward?'/procurement/approvals?focus='+rfq.id:undefined}/>
         <dl class="engr-detail">
-          <dt>Status</dt>
-          <dd>
-            <span class="engr-pill">{rfqStage(rfq,submittedQuotes.length)}</span>
-          </dd>
           <dt>Request</dt>
           <dd>{rfq.requestNo}</dd>
           <dt>Location</dt>
@@ -104,8 +100,10 @@ const rfqId = rfq?.id ?? '';
               <dd>{rfq.categoryName}</dd>
             </>
           )}
-          <dt>Quotes due</dt>
-          <dd>{dueDate ?? 'Not set'}</dd>
+          {(!isOpen || submittedQuotes.length > 0) && <>
+            <dt>Quotes due</dt>
+            <dd>{dueDate ?? 'Not set'}{isOpen && dueDate && outstanding.length > 0 && ` · ${slaText(dueTime(dueDate))}`}</dd>
+          </>}
           <dt>Approval threshold</dt>
           <dd>
             {rfq.thresholdMinor == null
@@ -181,13 +179,13 @@ const rfqId = rfq?.id ?? '';
         <section aria-labelledby="rfq-invites" class="engr-panel">
           <h2 id="rfq-invites">Invitations</h2>
           {Astro.url.searchParams.has('reminded') && <p class="engr-notice" role="status">Quotation reminder queued.</p>}
-          {isOpen && <p>{outstanding.length} outstanding · {slaText(dueTime(rfq.dueDate))}</p>}
+          {isOpen && <p>{outstanding.length} outstanding</p>}
           <ul data-engr-list class="engr-card__list">
             {rfq.invitations.map((i) => (
               <li data-fields={JSON.stringify({ Contractor: i.contractorName, Status: label(i.status) })}>
                 <span>{i.contractorName}</span>
                 <span class="engr-status">{label(i.status)}</span>
-                {outstanding.includes(i) && <div><strong>{slaText(dueTime(dueDate))}</strong>
+                {outstanding.includes(i) && <div>
                  {canRelease && <form method="post" action={`/api/rfqs/${rfqId}/remind`}>
                  <input type="hidden" name="contractor_id" value={i.contractorId}/>
                  <button class="engr-btn engr-btn--secondary" aria-label={`Remind ${i.contractorName}`}>Send reminder</button></form>}</div>}

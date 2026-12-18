@@ -29,7 +29,6 @@ if (allowed) {
   <div class="engr-adminbar">
     <div>
       <h1>Contractors</h1>
-      <p class="engr-lead">Firms that carry out work and the locations and categories they cover.</p>
     </div>
     <div class="engr-actionbar">
       {can(Astro.locals, 'technicians.view') && (
@@ -65,8 +64,6 @@ if (allowed) {
       <EmptyState
         message="No contractors are set up yet."
         canAct={canManage}
-        actionHref="/admin/contractors/new"
-        actionLabel="Add a contractor"
         hint="Ask an administrator to add a contractor."
       />
     ) : (
@@ -83,7 +80,7 @@ if (allowed) {
           <tbody>
             {rows.map((r) => (
               <tr>
-                <td>{canManage ? <a href={`/admin/contractors/${r.id}`}>{r.name}</a> : r.name}</td>
+                <td>{canManage ? <a href={`/admin/contractors/${r.id}`} aria-label={`${r.name} — Edit contractor`} title="Edit contractor">{r.name}</a> : r.name}</td>
                 <td>{r.baseStationName ?? 'Not set'}</td>
                 <td>{r.isPrequalified ? 'Yes' : 'No'}</td>
                 <td>

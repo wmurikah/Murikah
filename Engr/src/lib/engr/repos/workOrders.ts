@@ -1,3 +1,4 @@
+import { eatParts } from '../time.ts';
 /**
  * Request-based orders start as drafts. A second authorised user releases the
  * order, marks the request assigned and notifies the contractor in one transaction.
@@ -102,7 +103,7 @@ export async function createWorkOrderFromRequest(
     slaId = slaRes.rows[0] ? input.slaId : null;
   }
 
-  const year = new Date().getUTCFullYear();
+  const year = eatParts(new Date()).year;
   const base = await countWoForYear(db, orgId, year);
 
   for (let attempt = 0; attempt < 5; attempt++) {

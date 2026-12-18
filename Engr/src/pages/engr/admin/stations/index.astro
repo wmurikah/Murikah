@@ -30,7 +30,6 @@ if (allowed) {
   <div class="engr-adminbar">
     <div>
       <h1>Locations</h1>
-      <p class="engr-lead">Sites where work is raised and carried out.</p>
     </div>
     {
       canManage && (
@@ -65,8 +64,6 @@ if (allowed) {
       <EmptyState
         message="No locations are set up yet."
         canAct={canManage}
-        actionHref="/admin/stations/new"
-        actionLabel="Add a location"
         hint="Ask an administrator to add a location."
       />
     ) : (
@@ -86,7 +83,7 @@ if (allowed) {
           <tbody>
             {rows.map((r) => (
               <tr>
-                <td>{canManage ? <a href={`/admin/stations/${r.id}`}>{r.code}</a> : r.code}</td>
+                <td>{canManage ? <a href={`/admin/stations/${r.id}`} aria-label={`${r.code} — Edit location`} title="Edit location">{r.code}</a> : r.code}</td>
                 <td data-filter-value={r.name}>
                   {r.name} {stationMapUrl(r) && (
                     <a href={stationMapUrl(r)} target="_blank" rel="noopener noreferrer">Map pin</a>

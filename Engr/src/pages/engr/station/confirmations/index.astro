@@ -40,7 +40,6 @@ const closures = canClosure ? rows.filter((r) => r.status === 'WORK_DONE_PENDING
   <div class="engr-page-head">
     <div>
       <h1>Confirmations</h1>
-      <p class="engr-lead">Arrivals and closures awaiting confirmation at your locations.</p>
     </div>
   </div>
 
@@ -67,15 +66,14 @@ const closures = canClosure ? rows.filter((r) => r.status === 'WORK_DONE_PENDING
               Arrivals to confirm
             </h2>
             {arrivals.length === 0 ? (
-              <p class="engr-empty">No arrivals to confirm. Requests appear here after technicians submit their safety analysis and request confirmation.</p>
+              <p class="engr-empty">Waiting for technicians to submit safety checks and request arrival confirmation.</p>
             ) : (
               <div data-register data-engr-list style="display:grid;gap:1rem;margin-top:0.5rem">
                 {arrivals.map((r) => (
                   <div data-fields={JSON.stringify({ 'Work order': r.woNo, Location: r.stationName, Technician: r.technicianName ?? 'Unassigned' })} class="engr-card">
                     <p class="engr-card__label">{r.woNo}</p>
                     {tasks.has('work_order:'+r.id) && <TaskSummary kind="work_order" id={r.id} item={tasks.get('work_order:'+r.id)}
-                      actionLink={r.arrivalPending ? `#confirm-${r.id}` : `/workorders/${r.id}#review-work`}
-                      button={r.arrivalPending ? 'Review arrival' : 'Review work'}/>}
+                      inlineAction/>}
                     <p class="engr-meta">
                       <span>
                         Location <strong>{r.stationName}</strong>

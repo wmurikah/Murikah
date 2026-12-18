@@ -54,9 +54,7 @@ if (allowed) {
   <div class="engr-adminbar">
     <div>
       <h1>Engineers in charge</h1>
-      <p class="engr-lead">
-        Route raised requests to the engineer who owns the location or category.
-      </p>
+      <p class="engr-lead">Location takes priority over category. Unmatched requests go to managers.</p>
     </div>
   </div>
 
@@ -84,9 +82,8 @@ if (allowed) {
       <>
         {assignments.length === 0 ? (
           <EmptyState
-            message="No engineers are assigned yet. Requests will go to the managers until you assign one."
+            message="No assignments yet."
             canAct={false}
-            hint="Add an assignment below."
           />
         ) : (
           <div class="engr-tablewrap">
@@ -144,7 +141,7 @@ if (allowed) {
                 </select>
               </div>
               <div class="engr-field">
-                <label for="scope_type">Owns</label>
+                <label for="scope_type">Assign by</label>
                 <select id="scope_type" class="engr-select" name="scope_type">
                   <option value="STATION">A location</option>
                   <option value="CATEGORY">A category</option>
@@ -160,7 +157,6 @@ if (allowed) {
                     </option>
                   ))}
                 </select>
-                <p class="engr-field__hint">Used when the engineer owns a location.</p>
               </div>
               <div class="engr-field">
                 <label for="category">Category</label>
@@ -170,7 +166,6 @@ if (allowed) {
                     <option value={c.id}>{c.name}</option>
                   ))}
                 </select>
-                <p class="engr-field__hint">Used when the engineer owns a category.</p>
               </div>
               <div class="engr-actionbar engr-formgrid__full">
                 <button type="submit" class="engr-btn engr-btn--primary">
@@ -190,3 +185,20 @@ if (allowed) {
     align-content: start;
   }
 </style>
+
+<script>
+  const scope = document.getElementById('scope_type') as HTMLSelectElement | null;
+  if (scope) {
+    function showScope() {
+      for (const id of ['station', 'category']) {
+        const input = document.getElementById(id);
+        if (!(input instanceof HTMLSelectElement)) continue;
+        input.disabled = scope!.value !== id.toUpperCase();
+        input.parentElement!.hidden = input.disabled;
+        input.required = !input.disabled;
+      }
+    }
+    scope.addEventListener('change', showScope);
+    showScope();
+  }
+</script>

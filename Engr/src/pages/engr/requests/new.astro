@@ -66,7 +66,6 @@ if (allowed) {
   <div class="engr-page-head">
     <div>
       <h1>Raise a request</h1>
-      <p class="engr-lead">Report a breakdown or a service need at a location.</p>
     </div>
   </div>
 
@@ -137,7 +136,7 @@ if (allowed) {
 
           <div class="engr-field">
             <label for="asset">
-              Asset or equipment <span class="engr-field__hint">(optional)</span>
+              Asset <span class="engr-field__hint">(optional)</span>
             </label>
             <select id="asset" class="engr-select" name="asset_id">
               <option value="">Not specified</option>
@@ -147,12 +146,11 @@ if (allowed) {
                 </option>
               ))}
             </select>
-            <p class="engr-field__hint">Choose the specific asset at the location, if known.</p>
           </div>
 
           <div class="engr-field">
             <label for="category">
-              Asset category <span class="engr-field__hint">(optional)</span>
+              Category <span class="engr-field__hint">(optional)</span>
             </label>
             <select id="category" class="engr-select" name="category_id">
               <option value="">Not specified</option>
@@ -177,7 +175,7 @@ if (allowed) {
 
           <div class="engr-field">
             <label for="nature">
-              Nature of breakdown <span class="engr-field__hint">(optional)</span>
+              Details <span class="engr-field__hint">(optional)</span>
             </label>
             <textarea
               id="nature"
@@ -201,7 +199,7 @@ if (allowed) {
 
           <div class="engr-field engr-check">
             <input id="repeat" checked={!!source} type="checkbox" name="is_repeat_call" value="1" />
-            <label for="repeat">This is a repeat call for the same issue</label>
+            <label for="repeat">Repeat issue</label>
           </div>
 
           <div class="engr-field">
@@ -218,7 +216,7 @@ if (allowed) {
               aria-describedby="attachment-help"
             />
             <p class="engr-field__hint" id="attachment-help">
-              Choose a PDF, JPEG, PNG, WebP or MP4 from your device (up to 2 MB).
+              PDF, JPEG, PNG, WebP or MP4 · Max 2 MB
             </p>
           </div>
 
@@ -277,9 +275,8 @@ if (allowed) {
       if (recorded || category.disabled) category.value = recorded || '';
       category.disabled = !!recorded;
       hint.textContent = recorded
-        ? 'Category comes from this asset. To correct it, contact asset administration.'
-        : (reset && hadSelection ? 'Location changed. Asset and category cleared. ' : '') +
-          'Choose a category if known. You can leave the asset unspecified.';
+        ? 'Category set by asset. Contact asset administration for changes.'
+        : reset && hadSelection ? 'Location changed. Asset and category cleared.' : '';
     }
     station.onchange = () => sync(true);
     asset.onchange = () => sync();
@@ -362,3 +359,9 @@ if (allowed) {
     };
   });
 </script>
+
+<style>
+  #intake { gap: .8rem; }
+  #intake textarea { min-height: 3.5rem; height: 3.5rem; }
+  #category-hint:empty { margin: 0; }
+</style>

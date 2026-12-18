@@ -1,4 +1,5 @@
 ---
+import EngrIcon from '@/components/engr/EngrIcon.astro';
 export const prerender = false;
 
 /**
@@ -55,9 +56,8 @@ const c = card;
   <div class="engr-page-head">
     <div>
       <h1>{isNew ? 'New rate card' : 'Edit rate card'}</h1>
-      <p class="engr-lead">Agreed rates used when pricing work.</p>
     </div>
-    <a href="/admin/rate-cards" class="engr-btn engr-btn--secondary">Back to rate cards</a>
+    <a href="/admin/rate-cards" class="engr-btn engr-btn--secondary engr-icon-btn" aria-label="Back to rate cards" title="Back to rate cards"><EngrIcon name="back" /></a>
   </div>
 
   {
@@ -209,7 +209,7 @@ const c = card;
                         <td>
                           <div class="engr-toolbar">
                             <details class="engr-inline-edit">
-                              <summary class="engr-btn engr-btn--secondary">Edit</summary>
+                              <summary class="engr-btn engr-btn--secondary engr-icon-btn" aria-label={`Edit ${it.description}`} title="Edit item"><EngrIcon name="pencil" /></summary>
                               <form
                                 method="post"
                                 action="/api/admin/rate-items"

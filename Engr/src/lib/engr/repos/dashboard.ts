@@ -8,6 +8,7 @@
  * The eight reads run in a single batch, so the shell renders from one round
  * trip.
  */
+import { addDays, eatDateString } from '../time.ts';
 import type { Client } from '@libsql/client/web';
 
 export interface CountCard {
@@ -27,7 +28,8 @@ export interface Dashboard {
 
 export async function getDashboard(db: Client, orgId: string): Promise<Dashboard> {
   const weekAgo = new Date(Date.now() - 7 * 86400 * 1000).toISOString();
-  const weekAhead = new Date(Date.now() + 7 * 86400 * 1000).toISOString();
+  const today = eatDateString(new Date());
+  const weekAhead = addDays(today, 7);
   const results = await db.batch(
     [
       { sql: `SELECT COUNT(*) AS n FROM v_open_work_orders WHERE org_id = ?`, args: [orgId] },
@@ -48,8 +50,8 @@ export async function getDashboard(db: Client, orgId: string): Promise<Dashboard
         args: [orgId, weekAgo],
       },
       {
-        sql: `SELECT COUNT(*) AS n FROM v_upcoming_pm WHERE org_id = ? AND due_date <= ?`,
-        args: [orgId, weekAhead],
+        sql: `SELECT COUNT(*) AS n FROM v_upcoming_pm WHERE org_id = ? AND due_date >= ? AND due_date < ?`,
+        args: [orgId, today, weekAhead],
       },
     ],
     'read',

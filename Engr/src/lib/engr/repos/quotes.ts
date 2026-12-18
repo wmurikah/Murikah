@@ -1,3 +1,4 @@
+import { eatParts } from '../time.ts';
 /**
  * Quote repository: an invited contractor submits or declines, and the engineer
  * marks a preferred quote. Totals are always computed server-side from the line
@@ -109,7 +110,7 @@ export async function submitQuote(
   }));
   const totalMinor = priced.reduce((sum, it) => sum + it.amountMinor, 0);
 
-  const year = new Date().getUTCFullYear();
+  const year = eatParts(new Date()).year;
   const seq = (await countQuoteForYear(db, orgId, year)) + 1;
   const quoteNo = `QT-${year}-${String(seq).padStart(4, '0')}`;
   const quoteId = newId();
