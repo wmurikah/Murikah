@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { accountInitials } from '../src/lib/engr/format.ts';
 
 const source = (relative: string): string =>
   readFileSync(new URL(`../${relative}`, import.meta.url), 'utf8');
 
-test('six collapsible groups contain exactly the approved 27 destinations', () => {
+test('six collapsible groups contain exactly the approved 26 destinations', () => {
   const layout = source('src/layouts/EngrLayout.astro');
   const start = layout.indexOf('const rawGroups: NavGroup[] = [');
   const end = layout.indexOf('const groups = rawGroups.filter', start);
@@ -23,11 +24,11 @@ test('six collapsible groups contain exactly the approved 27 destinations', () =
     'RFQs', 'LPOs', 'Contractors', 'Rate cards',
     'Costs', 'Bills', 'Invoices', 'Payments',
     'Locations', 'Regions', 'Technicians', 'Engineers in charge', 'SLAs',
-    'Affiliates', 'Users', 'Roles', 'Notification settings', 'Security settings', 'Audit history',
+    'Affiliates', 'Users', 'Roles', 'Notification settings', 'Audit history',
   ];
-  assert.equal(items.length, 27);
+  assert.equal(items.length, 26);
   assert.deepEqual(items, expected);
-  assert.equal(new Set(items).size, 27, 'no destination may be repeated');
+  assert.equal(new Set(items).size, 26, 'no destination may be repeated');
   for (const removed of [
     'Station confirmations', 'Procurement approvals', 'Mileage approvals',
     'Cost approvals', 'Bill approvals', 'Asset transfers', 'Delivery monitor',
@@ -91,4 +92,24 @@ test('approval-only roles have a parent landing page without granting visibility
   const contractors = source('src/pages/engr/admin/contractors/index.astro');
   assert.match(contractors, /can\(Astro\.locals, 'technicians\.view'\)/);
   assert.match(contractors, /href="\/admin\/technicians"/);
+});
+
+test('account badge uses first and last initials and never displays a fallback email', () => {
+  assert.equal(accountInitials(' Wilberforce   Murikah '), 'WM');
+  assert.equal(accountInitials('émilie Kimani Njoroge'), 'ÉN');
+  assert.equal(accountInitials('sam'), 'S');
+  assert.equal(accountInitials('only@example.com'), '');
+  assert.equal(accountInitials('   '), '');
+  assert.equal(accountInitials(undefined), '');
+});
+
+test('security links move into the initials disclosure and retain owner permissions', () => {
+  const layout = source('src/layouts/EngrLayout.astro');
+  const sidebar = layout.slice(layout.indexOf('<aside'), layout.indexOf('</aside>'));
+  const account = sidebar.slice(sidebar.indexOf('<details class="engr-account__menu">'));
+  assert.doesNotMatch(layout, /userEmail|engr-account__name|engr-account__email/);
+  assert.match(account, /<summary class="engr-avatar" aria-label=\{accountLabel\}/);
+  assert.match(account, /href="\/mfa\/enroll"/);
+  assert.match(account, /isPlatformOwner && \(\s*<a href="\/admin\/security"/);
+  assert.match(account, /method="post" action="\/api\/auth\/logout"/);
 });

@@ -25,7 +25,7 @@ import '@/styles/engr.css';
 import { ClientRouter } from 'astro:transitions';
 import ListTools from '@/components/engr/ListTools.astro';
 import EngrIcon from '@/components/engr/EngrIcon.astro';
-import { orgDisplayName } from '@engr/format';
+import { accountInitials, orgDisplayName } from '@engr/format';
 import { actorDataScope } from '@engr/auth/dataScope';
 import type { PendingNavKey } from '@engr/repos/navigationPending';
 
@@ -49,8 +49,8 @@ const isContractor = dataScope === 'contractor';
 const isTechnician = dataScope === 'technician';
 
 const orgName = engr ? orgDisplayName(engr.orgName, engr.orgSlug) : 'Engineering Rhythm';
-const accountName = engr?.userName ?? engr?.userEmail ?? 'Account';
-const accountEmail = engr?.userEmail ?? '';
+const initials = accountInitials(engr?.userName);
+const accountLabel = initials ? `${initials} · Account and security` : 'Account and security';
 
 // The acting organisation and, for a platform owner, the set to switch between.
 const isPlatformOwner = engr?.isPlatformOwner ?? false;
@@ -248,9 +248,6 @@ const rawGroups: NavGroup[] = [
       has('notifications.configure')
         ? { href: '/admin/notifications', label: 'Notification settings', icon: 'bell' }
         : null,
-      isPlatformOwner
-        ? { href: '/admin/security', label: 'Security settings', icon: 'shield' }
-        : null,
       has('audit.view')
         ? { href: '/admin/audit', label: 'Audit history', icon: 'audit' }
         : null,
@@ -376,13 +373,26 @@ const groupActive = (group: NavGroup) => group.items.some(activeItem);
             </nav>
 
             <div class="engr-account">
-              <div class="engr-account__id">
-                <span class="engr-account__name">{accountName}</span>
-                {accountEmail && <span class="engr-account__email">{accountEmail}</span>}
-              </div>
-              <a href="/mfa/enroll" class="engr-btn engr-btn--ghost engr-account__signout">
-                <EngrIcon name="lock" /><span>Security</span>
-              </a>
+              <details class="engr-account__menu">
+                <summary class="engr-avatar" aria-label={accountLabel} title="Account and security">
+                  {initials || <EngrIcon name="users" size={20} />}
+                  <span class="engr-avatar__cue" aria-hidden="true">
+                    <svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="m2 8 4-4 4 4" />
+                    </svg>
+                  </span>
+                </summary>
+                <div class="engr-account__links">
+                  <a href="/mfa/enroll">
+                    <EngrIcon name="lock" /> Personal security
+                  </a>
+                  {isPlatformOwner && (
+                    <a href="/admin/security" aria-current={isActive('/admin/security') ? 'page' : undefined}>
+                      <EngrIcon name="shield" /> Organisation security
+                    </a>
+                  )}
+                </div>
+              </details>
               <form method="post" action="/api/auth/logout">
                 <button type="submit" class="engr-btn engr-btn--ghost engr-account__signout">
                   <EngrIcon name="logout" /><span>Sign out</span>
@@ -489,7 +499,16 @@ const groupActive = (group: NavGroup) => group.items.some(activeItem);
             try { localStorage.setItem(key, pinned ? '1' : '0'); } catch { /* session only */ }
           };
         }
+        const account = shell.querySelector<HTMLDetailsElement>('.engr-account__menu');
+        const dismissAccount = (event: Event) => {
+          if (account?.open && event.target instanceof Node && !account.contains(event.target)) {
+            account.open = false;
+          }
+        };
+        shell.addEventListener('pointerdown', dismissAccount);
+        shell.addEventListener('focusin', dismissAccount);
         const close = () => {
+          if (account) account.open = false;
           if (!shell.classList.contains('is-open')) return;
           shell.classList.remove('is-open');
           main?.removeAttribute('inert');
@@ -510,14 +529,20 @@ const groupActive = (group: NavGroup) => group.items.some(activeItem);
         closeButton?.addEventListener('click', close);
         scrim?.addEventListener('click', close);
         shell.addEventListener('keydown', (event) => {
-          if (event.key === 'Escape') close();
+          if (event.key !== 'Escape') return;
+          if (account?.open) {
+            account.open = false;
+            account.querySelector('summary')?.focus();
+          } else {
+            close();
+          }
         });
         const observer = new ResizeObserver(() => {
           if (btn && !btn.getClientRects().length) close();
         });
         if (btn) observer.observe(btn);
         document.addEventListener('astro:before-swap', () => observer.disconnect(), { once: true });
-        shell.querySelectorAll('.engr-navlink').forEach((a) => a.addEventListener('click', close));
+        shell.querySelectorAll('.engr-navlink, .engr-account__links a').forEach((a) => a.addEventListener('click', close));
       }
 
       const badgeText = (n: number) => (n > 99 ? '99+' : String(n));
