@@ -51,9 +51,9 @@ const actions = transfer ? availableTransferActions(actor, transfer) : [];
         {transfer.resolutionReason && <><dt>Resolution</dt><dd>{transfer.resolutionReason}</dd></>}
       </dl>
        {reviews.length>0 && <section class="engr-panel"><h2>Review paused maintenance</h2>
-       <p>Confirm the receiving location, contractor and due dates. Save each schedule for independent activation.</p>
+       <p>Check the location, contractor and dates. Save for independent activation.</p>
        {reviews.map(r=><p><a href={`/pm/schedules/${r.id}`}>Review and reactivate {String(r.name)}</a></p>)}</section>}
-       {transfer.status==='RECEIVED' && !engr.perms.includes('pm.view') && <p>Ask engineering to review any paused maintenance schedules for this asset.</p>}
+       {transfer.status==='RECEIVED' && !engr.perms.includes('pm.view') && <p>Ask engineering to review paused schedules.</p>}
       {actions.length > 0 && (
         <section class="engr-panel" style="margin-top:1rem">
           <h2 id="transfer-actions">Actions requiring confirmation</h2>
@@ -83,8 +83,8 @@ const actions = transfer ? availableTransferActions(actor, transfer) : [];
               <button class={action === 'reject' || action === 'cancel' ? 'engr-btn engr-btn--danger' : 'engr-btn engr-btn--primary'} type="submit">
                 {action === 'approve' ? 'Approve transfer' :
                  action === 'reject' ? 'Reject transfer' :
-                 action === 'dispatch' ? 'Confirm physical dispatch' :
-                 action === 'receive' ? 'Confirm receipt and update asset location' : 'Cancel request'}
+                 action === 'dispatch' ? 'Confirm dispatch' :
+                 action === 'receive' ? 'Receive and update location' : 'Cancel request'}
               </button>
             </form>
           ))}

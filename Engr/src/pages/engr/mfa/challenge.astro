@@ -17,7 +17,7 @@ const next = safeMfaNext(Astro.url.searchParams.get('next') ?? '/', Astro.url.or
   {
     error === 'config' && (
       <p class="engr-error" role="alert">
-        Authenticator verification is temporarily unavailable. Contact the system administrator.
+        Verification unavailable. Contact your administrator.
       </p>
     )
   }

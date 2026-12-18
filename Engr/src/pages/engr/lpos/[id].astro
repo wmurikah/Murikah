@@ -314,7 +314,7 @@ const canCancel =
             </div>
             {can(Astro.locals, 'lpo.close') && lpo.status === 'IN_PROGRESS' && !allDone && (
               <p class="engr-field__hint">
-                The LPO can only be closed once every work order is closed or cancelled.
+                Close or cancel all work orders first.
               </p>
             )}
             {canCancel && (

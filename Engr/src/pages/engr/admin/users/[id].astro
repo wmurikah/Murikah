@@ -159,7 +159,7 @@ const selectedRoleIds = new Set(u?.roleIds ?? []);
         {(isNew || canResetPassword) && (
           <div class="engr-field engr-formgrid__full">
             <label for="password">
-              {isNew ? 'Temporary password' : 'Reset with a temporary password (optional)'}
+              {isNew ? 'Temporary password' : 'New temporary password (optional)'}
             </label>
             <input
               type="password"
@@ -171,16 +171,15 @@ const selectedRoleIds = new Set(u?.roleIds ?? []);
               autocomplete="new-password"
             />
             <span class="engr-field__hint">
-              Pasting is allowed.{' '}
               {isNew
-                ? 'Leave blank to email a single-use invitation, or enter a temporary password that must be replaced at first sign-in.'
-                : 'The user must replace a reset password immediately after signing in. Leave blank to keep the current password.'}
+                ? 'Leave blank to email an invitation. Users must replace temporary passwords at first sign-in.'
+                : 'Leave blank to keep the password. Users must replace new passwords at next sign-in.'}
             </span>
           </div>
         )}
         {!isNew && u?.mustChangePassword && (
           <p class="engr-field__hint engr-formgrid__full" role="status">
-            This user must change their temporary password at the next sign-in.
+            Password change required at next sign-in.
           </p>
         )}
         {canAssignRoles && (

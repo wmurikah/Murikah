@@ -120,8 +120,7 @@ const canAllocate = hasAllocatePermission && occ != null && !occ.problem && !wor
             <h2 id="allocate">Allocate</h2>
             {occ.status==='MISSED' && <p class="engr-notice">Overdue visit. Allocation keeps the original due date.</p>}
             <p class="engr-field__hint">
-              Create a work order for the assigned contractor. It enters the standard flow at
-              contractor acceptance.
+              The assigned contractor must accept the work order.
             </p>
             <form
               method="post"

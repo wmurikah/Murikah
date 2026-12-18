@@ -63,7 +63,7 @@ const a = asset;
   {
     errorCode === 'conflict' && (
       <p class="engr-error" role="alert">
-        Asset details could not be saved because the tag conflicts, the location changed, or a transfer is active. Reload and review.
+        Reload and check for a duplicate tag, location change or active transfer.
       </p>
     )
   }
@@ -125,7 +125,7 @@ const a = asset;
         {!isNew && (
           <div class="engr-field">
             <a href={`/admin/assets/transfers/new?asset=${a!.id}`} class="engr-btn engr-btn--secondary">Request asset transfer</a>
-            <p class="engr-field__hint">The destination becomes the official location only after approval, dispatch and receipt.</p>
+            <p class="engr-field__hint">The location updates on receipt.</p>
           </div>
         )}
         <div class="engr-field">
@@ -220,7 +220,7 @@ const a = asset;
         <h2>Location history</h2>
         {movements.length === 0 ? (
           <p class="engr-empty">
-            No recorded movements. Existing assets begin tracking from their next transfer.
+            No transfers recorded.
           </p>
         ) : (
           <div class="engr-tablewrap">

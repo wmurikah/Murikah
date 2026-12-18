@@ -26,32 +26,24 @@ const error = Astro.url.searchParams.get('error');
   {
     saved && (
       <p class="engr-notice" role="status">
-        MFA policy saved. Ask affected users to sign in again.
+        Saved. Ask affected users to sign in again.
       </p>
     )
   }
   {
     error && (
       <p class="engr-error" role="alert">
-        The MFA policy was not saved. Check your password and try again.
+        MFA unchanged. Check your password and retry.
       </p>
     )
   }
 
   <section class="engr-panel" aria-labelledby="mfa-policy-heading">
-    <h2 id="mfa-policy-heading">Authenticator requirement</h2>
-    <p>
-      MFA <strong>{enforced ? 'required' : 'paused'}</strong>
-    </p>
-    <p class="engr-field__hint">
-      Pausing MFA allows password-only sign-in and approvals for this organisation. Existing
-      authenticator enrollments and recovery codes are preserved. Requiring MFA again will prompt
-      users to enroll or complete an authenticator challenge.
-    </p>
+    <h2 id="mfa-policy-heading">MFA {enforced ? 'required' : 'paused'}</h2>
     <form method="post" action="/api/admin/security/mfa" class="engr-formgrid">
       <input type="hidden" name="enforced" value={enforced ? '0' : '1'} />
       <div class="engr-field">
-        <label for="current_password">Confirm your current password</label>
+        <label for="current_password">Current password</label>
         <input
           class="engr-input"
           id="current_password"
@@ -62,8 +54,13 @@ const error = Astro.url.searchParams.get('error');
         />
       </div>
       <div class="engr-field">
-        <button class="engr-btn engr-btn--primary" type="submit">
-          {enforced ? 'Pause MFA requirement' : 'Require MFA again'}
+        {enforced && (
+          <p id="pause-warning" class="engr-field__hint">
+            Pausing MFA allows password-only sign-in and approvals.
+          </p>
+        )}
+        <button class="engr-btn engr-btn--primary" type="submit" aria-describedby={enforced ? 'pause-warning' : undefined}>
+          {enforced ? 'Pause MFA' : 'Require MFA'}
         </button>
       </div>
     </form>

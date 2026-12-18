@@ -50,7 +50,7 @@ if (allowed) {
   {
     errorCode && (
       <p class="engr-error" role="alert">
-        {errorCode==='targets'?'Enter whole hours from 1 to 8760 and select at least one workflow before enabling automatic reminders.':'Check the SLA name, targets and permissions before saving.'}
+        {errorCode==='targets'?'Select a workflow and enter whole hours from 1 to 8,760.':'Check the SLA name, targets and permissions before saving.'}
       </p>
     )
   }
@@ -95,13 +95,17 @@ if (allowed) {
   }
  {policy && <section class="engr-panel" id="workflow-alerts">
    <h2>Automatic reminders and escalations</h2>
-   <p>Set hours for each step. Leave a module blank to turn off its alerts. Existing SLA targets, maintenance dates, quotation deadlines and invoice due dates take priority.</p>
-   <p>Every five minutes the system checks overdue work, including existing records. Each stage receives one reminder, then one escalation to engineering management or finance. If there is no eligible recipient, the reminder goes to management. Records already past escalation go straight to management.</p>
+   <p>Leave a module blank to disable alerts. Existing deadlines take priority.</p>
+   <details>
+     <summary>How reminders work</summary>
+     <p>Every five minutes, Engr checks all open records. Each overdue step gets one reminder, then one escalation to engineering management or finance.</p>
+     <p>If nobody can receive the reminder or the escalation is already due, Engr alerts management directly.</p>
+   </details>
    <form method="post" action="/api/admin/workflow-alerts" class="engr-form">
-    <label><input type="checkbox" name="enabled" checked={policy.enabled}/> Enable reminders through the organisation’s notification channels</label>
+    <label><input type="checkbox" name="enabled" checked={policy.enabled}/> Enable automatic reminders</label>
     <div class="engr-targets">{kinds.map(k=><label>{modules[k][0]} (hours)
      <input class="engr-input" type="number" min="1" max="8760" name={k} value={policy.hours[k]}/></label>)}</div>
-    <label>Escalate after this many overdue hours<input class="engr-input" required type="number" min="1" max="8760" name="delay" value={policy.escalationHours}/></label>
+    <label>Escalation delay (hours overdue)<input class="engr-input" required type="number" min="1" max="8760" name="delay" value={policy.escalationHours}/></label>
     <button class="engr-btn engr-btn--primary">Save reminder rules</button>
    </form>
  </section>}

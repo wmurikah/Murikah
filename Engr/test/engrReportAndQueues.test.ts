@@ -879,7 +879,7 @@ test('Plain stages and EAT date-only deadlines preserve the stored values', () =
     message: 'The physical serial number does not match the asset register.',
     code: 'invalid',
   });
-  assert.match(failure(code, 'Check the tag.'), /physical serial number/);
+  assert.equal(failure(code, 'Check the tag.'), 'The physical serial number does not match the asset register.');
   assert.equal(failure('untrusted', 'Check the tag.'), 'Check the tag.');
 });
 

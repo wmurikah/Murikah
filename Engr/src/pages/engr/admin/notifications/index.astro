@@ -36,7 +36,7 @@ const readiness = deliveryReadiness(getDeliveryEnv());
   {
     error && (
       <p class="engr-error" role="alert">
-        The settings could not be saved. Check the values and try again.
+        Settings unchanged. Check the values and retry.
       </p>
     )
   }
@@ -49,10 +49,7 @@ const readiness = deliveryReadiness(getDeliveryEnv());
     ) : (
       <>
         <section class="engr-panel" aria-labelledby="delivery-readiness">
-          <h2 id="delivery-readiness">Delivery readiness</h2>
-          <p class="engr-field__hint">
-            Provider credentials stay hidden.
-          </p>
+          <h2 id="delivery-readiness">Delivery status</h2>
           <dl class="engr-detailgrid">
             <dt>Production delivery</dt>
             <dd>
@@ -75,8 +72,7 @@ const readiness = deliveryReadiness(getDeliveryEnv());
           </dl>
           {(!readiness.email.ready || !readiness.sms.ready) && (
             <p class="engr-notice" role="status">
-              Alerts for an enabled but unconfigured external channel remain queued. They are not
-              marked as sent.
+              Alerts for enabled channels stay queued until setup is complete.
             </p>
           )}
         </section>
@@ -91,7 +87,7 @@ const readiness = deliveryReadiness(getDeliveryEnv());
             <ul class="engr-checklist">
               <li>
                 <input type="checkbox" id="channel_in_app" checked disabled />
-                <label for="channel_in_app">In-app notifications (always enabled)</label>
+                <label for="channel_in_app">In-app (always on)</label>
               </li>
               <li>
                 <input
@@ -154,12 +150,12 @@ const readiness = deliveryReadiness(getDeliveryEnv());
               value={settings.smsMonthlyCap ?? ''}
             />
             <span class="engr-field__hint">
-              When the cap is reached, delivery falls back to email or in-app.
+              At the cap, alerts switch to email or in-app.
             </span>
           </div>
           <div class="engr-actionbar engr-formgrid__full">
             <button type="submit" class="engr-btn engr-btn--primary">
-              Save notification settings
+              Save settings
             </button>
           </div>
         </form>

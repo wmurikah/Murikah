@@ -58,7 +58,7 @@ const mayAct = (row: PendingProcurementRow): boolean =>
     done && (
       <p class="engr-notice" role="status">
         {done === 'reopened'
-          ? 'The RFQ was returned to the engineer for a fresh award.'
+          ? 'Returned to the engineer to choose a quote.'
           : done === 'cancelled'
             ? 'The RFQ was cancelled.'
             : 'Decision recorded.'}
@@ -131,7 +131,7 @@ const mayAct = (row: PendingProcurementRow): boolean =>
                 >
                   <input type="hidden" name="version" value={r.version} />
                   <input type="hidden" name="decision" value="return" />
-                  <p>Return this RFQ to the engineer to select a quote again. It stays open.</p>
+                  <p>The RFQ stays open so the engineer can choose another quote.</p>
                   <div class="engr-field">
                     <label for={`reason-${r.id}`}>Revision notes (optional)</label>
                     <textarea id={`reason-${r.id}`} class="engr-textarea" name="reason" maxlength="500" />
@@ -160,7 +160,7 @@ const mayAct = (row: PendingProcurementRow): boolean =>
               </>
             ) : (
               <p class="engr-notice" style="margin-top:0.75rem">
-                You raised or submitted this award, so a different approver must sign it off.
+                Another approver must sign off your award.
               </p>
             )}
           </div>

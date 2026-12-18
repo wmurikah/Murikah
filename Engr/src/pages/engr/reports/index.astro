@@ -117,7 +117,7 @@ const clearUrl = `/reports?${new URLSearchParams({ report: selected?.id ?? '', f
         </section>
         {!dates && (
           <p class="engr-error">
-            Choose valid dates. The end date must be on or after the start date.
+            Check dates. The end date cannot precede the start date.
           </p>
         )}
         {!criteria && (

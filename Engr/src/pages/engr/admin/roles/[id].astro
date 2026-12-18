@@ -143,8 +143,7 @@ const moduleLabel = (m: string) => MODULE_LABELS[m] ?? titleCase(m);
         <input type="hidden" name="role_id" value={role!.id} />
         {role!.shared && (
           <p class="engr-notice" role="status">
-            This is a shared default. Saving creates a copy for this organisation and applies your
-            changes to it; other organisations keep the default unchanged.
+            Saving creates a copy for this organisation only.
           </p>
         )}
         <div class="engr-matrix">

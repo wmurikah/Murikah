@@ -61,7 +61,7 @@ const formAffiliates = affiliates;
   {
     errorCode === 'conflict' && (
       <p class="engr-error" role="alert">
-        The location could not be saved because a code could not be reserved. Try again.
+        Location code unavailable. Try again.
       </p>
     )
   }
@@ -112,8 +112,8 @@ const formAffiliates = affiliates;
             ))}
           </select>
           <p class="engr-field__hint">
-            Choose an affiliate under the current tenant. The location's owning tenant does not change.
-            {s && !currentAffiliateSelectable && ' This location needs an affiliate assignment.'}
+            Location ownership stays the same.
+            {s && !currentAffiliateSelectable && ' No affiliate assigned.'}
           </p>
         </div>
         <div class="engr-field">
@@ -163,7 +163,7 @@ const formAffiliates = affiliates;
             min="-180" max="180" placeholder="36.8219" value={s?.longitude ?? ''} />
         </div>
         <div class="engr-formgrid__full">
-          <p class="engr-field__hint">Enter both coordinates in decimal degrees or clear both to remove the pin.</p>
+          <p class="engr-field__hint">Use decimal degrees. Clear both values to remove the pin.</p>
           <div class="engr-actionbar">
             <button type="button" class="engr-btn engr-btn--secondary" id="pin-here" hidden>Use current location</button>
             <a id="pin-map" target="_blank" rel="noopener noreferrer"

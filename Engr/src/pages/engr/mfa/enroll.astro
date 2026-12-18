@@ -45,17 +45,13 @@ const error = Astro.url.searchParams.get('error');
 
 <EngrAuthLayout title="Authenticator setup">
   <div class="engr-authcard__head">
-    <h1 class="engr-authcard__title">Secure your account</h1>
-    <p class="engr-authcard__sub">
-      Set up an authenticator app.
-    </p>
+    <h1 class="engr-authcard__title">Authenticator app</h1>
   </div>
 
   {
     (!mfaConfigured || error === 'config') && (
       <p class="engr-error" role="alert">
-        Authenticator setup is temporarily unavailable. Ask the system administrator to complete the
-        security configuration.
+        Setup unavailable. Contact your administrator.
       </p>
     )
   }
@@ -77,13 +73,14 @@ const error = Astro.url.searchParams.get('error');
   {
     !mfaConfigured ? null : enabled ? (
       <>
-        <p>Your authenticator is already enabled.</p>
+        <p>Authenticator enabled.</p>
         <a class="engr-btn engr-btn--primary" href="/">
           Continue
         </a>
       </>
     ) : pending ? (
       <>
+        <p>Scan with your authenticator app.</p>
         <div class="engr-mfa-qr" set:html={qr} />
         <p class="engr-field__hint">
           Cannot scan? Enter this setup key: <strong>{secret}</strong>
@@ -110,7 +107,7 @@ const error = Astro.url.searchParams.get('error');
       </>
     ) : (
       <form method="post" action="/api/auth/mfa/enroll/start" class="engr-authform">
-        <p>You will scan a QR code and confirm one code before MFA is enabled.</p>
+        <p>Have your authenticator app ready.</p>
         {session.authStage !== 'mfa-enroll' && (
           <div class="engr-field">
             <label for="current_password">Current password</label>
@@ -125,7 +122,7 @@ const error = Astro.url.searchParams.get('error');
           </div>
         )}
         <button class="engr-btn engr-btn--primary engr-authform__submit" type="submit">
-          Start authenticator setup
+          Start setup
         </button>
       </form>
     )

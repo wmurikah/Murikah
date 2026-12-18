@@ -240,8 +240,7 @@ const errorMessage = errorCode
         {sourcing && <p class="engr-notice">Procurement is underway. {can(Astro.locals,'rfq.view') && <a href={`/rfqs/${sourcing}`}>Review RFQ</a>}</p>}
         {workOrder && (
           <p class="engr-notice">
-            Work order <a href={`/workorders/${workOrder.id}`}>{workOrder.woNo}</a> has been created
-            for this request. {pendingApproval ? 'Awaiting manager approval' : label(workOrder.status)}.
+            <a href={`/workorders/${workOrder.id}`}>{workOrder.woNo}</a> · {pendingApproval ? 'Awaiting manager approval' : label(workOrder.status)}.
           </p>
         )}
 
@@ -332,12 +331,11 @@ const errorMessage = errorCode
             <h2 id="assignment-title">Review assignment</h2>
             <p><strong>{workOrder.woNo}</strong> · {detail.stationName} · {workOrder.contractor}</p>
             {workOrder.createdBy === engr.userId && (
-              <p>You prepared this draft. Another manager must approve it before the contractor is notified.</p>
+              <p>Another manager must approve your draft before we notify the contractor.</p>
             )}
             {!workOrder.portalReady && (
               <p class="engr-error" role="alert">
-                Assignment blocked. Ask an administrator to check that the contractor is active,
-                pre-qualified and linked to an active account that can view and accept work orders.
+                Assignment blocked. Ask an administrator to check contractor eligibility and portal access to view and accept orders.
               </p>
             )}
             {canAssign && workOrder.createdBy !== engr.userId && workOrder.portalReady && (
@@ -354,9 +352,6 @@ const errorMessage = errorCode
         {status === 'ACCEPTED' && !workOrder && !sourcing && canRfq && (
           <div class="engr-panel">
             <h2 id="request-quotes">Request quotations</h2>
-            <p class="engr-field__hint">
-              Invite pre-qualified contractors to quote, instead of assigning on predefined rates.
-            </p>
             <div class="engr-actionbar">
               <a href={`/rfqs/new?request=${id}`} class="engr-btn engr-btn--secondary">
                 Raise an RFQ

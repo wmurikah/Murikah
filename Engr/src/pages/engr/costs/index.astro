@@ -49,7 +49,7 @@ if (allowed) {
     !allowed ? (
       <p class={canApprove ? 'engr-empty' : 'engr-error'} role={canApprove ? undefined : 'alert'}>
         {canApprove
-          ? 'You may review mileage and cost approvals above, but cannot view the full cost register.'
+          ? 'Your access is limited to mileage and cost approvals.'
           : 'You do not have access to the work cost register.'}
       </p>
     ) : rows.length === 0 ? (

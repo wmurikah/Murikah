@@ -104,9 +104,9 @@ const eligibility=decideLevel && bill && canSee ? await billEligibility(await ge
     invoiceError && (
       <p class="engr-error" role="alert">
         {invoiceError === 'file_too_large'
-          ? 'Invoice PDF is too large. Choose a file up to 2 MB.'
+          ? 'Choose a PDF up to 2 MB.'
           : invoiceError === 'conflict'
-            ? 'This bill already has an invoice, or that invoice number was used before.'
+            ? 'This bill already has an invoice or the number is in use.'
             : 'Check the invoice number, dates and original PDF, then try again.'}
       </p>
     )
@@ -152,7 +152,7 @@ const eligibility=decideLevel && bill && canSee ? await billEligibility(await ge
           <ol>
             <li>{bill.costs.length ? 'Approved costs attached' : canAttach && billable.length ? <a href="#attach-cost">Attach an approved cost</a> : <a href="/contractor/costs">Review costs</a>}</li>
             <li>{bill.invoice ? 'Invoice recorded' : !bill.invoiceRequired ? 'Invoice optional' : !canAttach ? 'Ask a bill creator to attach the invoice.' : bill.costs.length ? <a href="#invoice-no">Add invoice and PDF</a> : 'Attach costs before uploading.'}</li>
-            <li>{canSubmit ? <a href="#submit-bill">Ready to submit</a> : can(Astro.locals,'bill.submit') ? 'Complete the steps above before submitting.' : 'Ask a contractor user with submission rights to submit.'}</li>
+            <li>{canSubmit ? <a href="#submit-bill">Ready to submit</a> : can(Astro.locals,'bill.submit') ? 'Complete the steps above before submitting.' : 'Ask an authorised contractor to submit.'}</li>
           </ol>
         </section>}
         {bill.invoiceRequired && !bill.invoice && !(isOwner && bill.status==='DRAFT') && (
@@ -181,7 +181,7 @@ const eligibility=decideLevel && bill && canSee ? await billEligibility(await ge
           <section class="engr-panel" style="margin-top:0.75rem">
             <h2>Add contractor invoice</h2>
             <p>
-              Finish attaching approved costs first. The invoice amount is taken from this bill:{' '}
+              Attach all approved costs first. Invoice total ·{' '}
               {formatMoneyMinor(bill.totalMinor, bill.currency)}.
             </p>
             <form
@@ -307,7 +307,7 @@ const eligibility=decideLevel && bill && canSee ? await billEligibility(await ge
           )}
         </section>
 
-        {eligibility && (!eligibility.ok || decideLevel!==bill.currentLevel) && <p class="engr-notice">{eligibility.reason ?? 'The approval level has changed. Ask the administrator to check the approval history.'} Another eligible approver must review this record.</p>}
+        {eligibility && (!eligibility.ok || decideLevel!==bill.currentLevel) && <p class="engr-notice">{eligibility.reason ?? 'Approval level changed. Ask an administrator to check the approval history.'}</p>}
         {decideLevel > 0 && eligibility?.ok && decideLevel===bill.currentLevel && (
           <section class="engr-panel" aria-labelledby="bill-decide">
             <h2 id="bill-decide">
@@ -318,7 +318,7 @@ const eligibility=decideLevel && bill && canSee ? await billEligibility(await ge
               <div class="engr-field">
                 <label for="bill-comment">
                   Comment{' '}
-                  <span class="engr-field__hint">(optional for approve, advised for reject)</span>
+                  <span class="engr-field__hint">(recommended for rejection)</span>
                 </label>
                 <textarea id="bill-comment" class="engr-textarea" name="comment" maxlength="500" />
               </div>

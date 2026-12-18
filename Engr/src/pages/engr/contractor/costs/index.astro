@@ -48,7 +48,7 @@ if (allowed) {
   {
     errorCode && (
       <p class="engr-error" role="alert">
-        {failure(errorCode,'Choose a closed order with no active cost. Look in the existing cost register before retrying.')}
+        {failure(errorCode,'Choose a closed order without an active cost.')}
       </p>
     )
   }

@@ -97,19 +97,19 @@ export function causeCode(result: { code: string; message: string }) {
   return Object.keys(causes).find((key) => causes[key] === result.message) ?? result.code;
 }
 const messages: Record<string, string> = {
-  forbidden: 'This step requires a different authorised user. Check the responsible party below.',
+  forbidden: 'Ask an authorised user to complete this step.',
   not_found:
-    'This record is unavailable in the current organisation. Return to the register to locate it.',
+    'Record unavailable. Check the organisation and register.',
   routing:
-    'Check whether an engineer has already been assigned and select an active engineer for an unassigned request.',
-  recent: 'A reminder was sent within the last hour. Wait one hour between reminders.',
+    'Check for an existing assignment before choosing an active engineer.',
+  recent: 'Wait one hour between reminders.',
   responded:
-    'Only outstanding invitations on a released RFQ can be reminded. Check the invitation and quote list.',
-  blocked: 'Check that the contractor is active and has a working portal account.',
+    'Check for unanswered invitations on a released RFQ.',
+  blocked: 'Check contractor status and portal access.',
   validation: 'Check the required fields and enter valid amounts and dates.',
 };
 export function failure(code: string | null, correction: string) {
-  if (code && Object.hasOwn(causes, code)) return causes[code] + ' ' + correction;
+  if (code && Object.hasOwn(causes, code)) return causes[code];
   return (
     (code && Object.hasOwn(messages, code) ? messages[code] : null) ??
     (code === 'conflict' ? 'The record or its prerequisites changed. ' : '') + correction
