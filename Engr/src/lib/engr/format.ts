@@ -13,6 +13,16 @@ export function formatMoneyMinor(minor: number, currency: string): string {
   }
 }
 
+/** Keep the account badge short, even when a legacy session only has an email. */
+export function accountInitials(name: string | undefined | null): string {
+  const parts = name?.trim().split(/\s+/);
+  if (!parts?.[0] || name?.includes('@')) return '';
+  const initials = [parts[0], ...(parts.length > 1 ? [parts[parts.length - 1]] : [])]
+    .map((part) => part.match(/[\p{L}\p{N}]/u)?.[0] ?? '')
+    .join('');
+  return Array.from(initials.toUpperCase()).slice(0, 2).join('');
+}
+
 /**
  * Title-case a slug or code for display: split on hyphens, underscores and
  * spaces, then capitalise each word. So "hass" becomes "Hass" and
