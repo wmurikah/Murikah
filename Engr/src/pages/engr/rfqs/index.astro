@@ -36,12 +36,12 @@ if (allowed) {
     !allowed ? (
       <p class={canProcure ? 'engr-empty' : 'engr-error'} role={canProcure ? undefined : 'alert'}>
         {canProcure
-          ? 'You may review procurement approvals above, but cannot view the full RFQ register.'
+          ? 'Your access is limited to procurement approvals.'
           : 'You do not have access to RFQs.'}
       </p>
     ) : rows.length === 0 ? (
       <p class="engr-empty">
-        No RFQs yet. Raise one from an accepted request to invite contractors to quote.
+        No RFQs yet. Start from an accepted request.
       </p>
     ) : (
       <div class="engr-tablewrap">

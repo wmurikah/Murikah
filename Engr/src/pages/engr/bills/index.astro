@@ -45,7 +45,7 @@ if (allowed) {
     !allowed ? (
       <p class={canApprove ? 'engr-empty' : 'engr-error'} role={canApprove ? undefined : 'alert'}>
         {canApprove
-          ? 'You may review bill approvals above, but cannot view the full bill register.'
+          ? 'Your access is limited to bill approvals.'
           : 'You do not have access to the contractor bill register.'}
       </p>
     ) : rows.length === 0 ? (

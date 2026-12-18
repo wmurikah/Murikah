@@ -11,7 +11,7 @@ const sent = Astro.url.searchParams.get('sent') === '1';
   {
     sent ? (
       <p role="status">
-        If an eligible account exists, a single-use recovery link has been queued for delivery.
+        If your account is eligible, you’ll receive a single-use link.
       </p>
     ) : (
       <form method="post" action="/api/auth/forgot" class="engr-authform">

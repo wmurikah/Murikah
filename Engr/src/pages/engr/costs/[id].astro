@@ -124,7 +124,7 @@ const eligibility=decideLevel && cost && canSee ? await costEligibility(await ge
           <dd>{formatMoneyMinor(cost.totalMinor, cost.currency)}</dd>
         </dl>
 
-         {editable && can(Astro.locals,'cost.create') && (!cost.items.length || cost.subtotalMinor<=0) && <p class="engr-notice">Save at least one item with a description, quantity and positive rate to enable submission. <a href="#item_1_description">Add cost item</a></p>}
+         {editable && can(Astro.locals,'cost.create') && (!cost.items.length || cost.subtotalMinor<=0) && <p class="engr-notice">Save an item with a description, quantity and positive rate first. <a href="#item_1_description">Add cost item</a></p>}
         {editable && can(Astro.locals,'cost.create') ? (
           <section class="engr-panel" aria-labelledby="cost-items">
             <h2 id="cost-items">Line items</h2>
@@ -132,8 +132,7 @@ const eligibility=decideLevel && cost && canSee ? await costEligibility(await ge
               <fieldset class="engr-field">
                 <legend>Items</legend>
                 <p class="engr-field__hint">
-                  Enter unit rates in KES. Amounts are computed on the server. Any approved LPO
-                  mileage is folded in once.
+                  Use KES. Approved LPO mileage is included automatically.
                 </p>
                 {rows.map((it, i) => (
                   <div class="engr-lineitem-row">
@@ -233,7 +232,7 @@ const eligibility=decideLevel && cost && canSee ? await costEligibility(await ge
           </div>
         )}
 
-        {eligibility && (!eligibility.ok || decideLevel!==cost.currentLevel) && <p class="engr-notice">{eligibility.reason ?? 'The approval level has changed. Ask the administrator to check the approval history.'} Another eligible approver must review this record.</p>}
+        {eligibility && (!eligibility.ok || decideLevel!==cost.currentLevel) && <p class="engr-notice">{eligibility.reason ?? 'Approval level changed. Ask an administrator to check the approval history.'}</p>}
         {decideLevel > 0 && eligibility?.ok && decideLevel===cost.currentLevel && (
           <section class="engr-panel" aria-labelledby="cost-decide">
             <h2 id="cost-decide">Engineering decision</h2>
@@ -242,7 +241,7 @@ const eligibility=decideLevel && cost && canSee ? await costEligibility(await ge
               <div class="engr-field">
                 <label for="cost-comment">
                   Comment{' '}
-                  <span class="engr-field__hint">(optional for approve, advised for reject)</span>
+                  <span class="engr-field__hint">(recommended for rejection)</span>
                 </label>
                 <textarea id="cost-comment" class="engr-textarea" name="comment" maxlength="500" />
               </div>

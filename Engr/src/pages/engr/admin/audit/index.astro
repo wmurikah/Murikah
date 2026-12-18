@@ -70,8 +70,8 @@ for (const row of deliveryRows) {
     <p class="engr-error" role="alert">You do not have permission to review notification deliveries.</p>
   ) : filter === 'delivery' ? (
     <>
-      {errorCode && <p class="engr-error" role="alert">The retry could not be completed. The notification may no longer be eligible.</p>}
-      {retried && <p class="engr-notice" role="status">A permitted notification was queued for another delivery attempt.</p>}
+      {errorCode && <p class="engr-error" role="alert">Retry unavailable. Check the delivery status.</p>}
+      {retried && <p class="engr-notice" role="status">Retry queued.</p>}
       {deliveryRows.length === 0 ? (
         <p class="engr-empty">No notification delivery records.</p>
       ) : (
@@ -134,9 +134,7 @@ for (const row of deliveryRows) {
         </div>
       )}
       <p class="engr-field__hint">
-        Previous notifications without separate audit events are shown using their recorded status.
-        New delivery attempts, provider receipts and authorised retries retain separate audit entries.
-        Authentication links and notification bodies are never displayed here.
+        Older alerts may show only their last status.
       </p>
     </>
   ) : rows.length === 0 ? (

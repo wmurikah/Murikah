@@ -69,7 +69,7 @@ const outstanding = (b: ReadyBillRow) => b.totalMinor - b.paidMinor;
   {
     errorCode === 'conflict' && (
       <p class="engr-error" role="alert">
-        Review the current balance and payment history. Only approved bills with an outstanding amount can be paid.
+        Only approved bills with an outstanding balance can be paid.
       </p>
     )
   }

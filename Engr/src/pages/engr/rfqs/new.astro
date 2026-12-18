@@ -75,7 +75,7 @@ if (allowed && requestId && !detail) Astro.response.status = 404;
       <p class="engr-empty">Open an accepted request to raise an RFQ for it.</p>
     ) : status !== 'ACCEPTED' ? (
       <p class="engr-notice">
-        An RFQ can only be raised from an accepted request. This request is {label(status)}.
+        Request {label(status)}. Only accepted requests qualify.
       </p>
     ) : contractors.length === 0 ? (
       <EmptyState
@@ -129,8 +129,7 @@ if (allowed && requestId && !detail) Astro.response.status = 404;
             aria-describedby="threshold-hint"
           />
           <p class="engr-field__hint" id="threshold-hint">
-            An award at or below this amount proceeds directly. Above it, a second approver must
-            sign off. Leave blank to require sign-off on any amount.
+            Awards above this amount need a second approver. Leave blank to require approval for every award.
           </p>
         </div>
 

@@ -31,31 +31,28 @@ const errId = 'engr-login-error';
   {
     unavailable && (
       <p id={errId} class="engr-error" role="alert">
-        Sign-in is temporarily unavailable. Please try again shortly or contact the system
-        administrator.
+        Sign-in unavailable. Try later or contact your administrator.
       </p>
     )
   }
   {
     passwordChanged && (
       <p class="engr-success" role="status">
-        Your password is ready. Sign in to continue.
+        Password updated.
       </p>
     )
   }
   {
     hasError && (
       <p id={errId} class="engr-error" role="alert">
-        We couldn't sign you in. Check the details you entered, or use Forgot password to set a new
-        password.
+        Check your email and password or use Forgot password.
       </p>
     )
   }
   {
     limited && (
       <p id={errId} class="engr-error" role="alert">
-        Too many sign-in attempts. Please wait and try again, or use Forgot password to reset your
-        account. Repeated clicks will not extend the wait.
+        Too many attempts. Wait before retrying or use Forgot password.
       </p>
     )
   }

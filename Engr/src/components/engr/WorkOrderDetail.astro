@@ -191,7 +191,7 @@ const errorMessage =
         </form>
       )}
       {reminder?.code === 'blocked' && (
-        <p role="alert">Reminder unavailable. Ask an administrator to check the contractor’s active portal account and assignment permissions.</p>
+        <p role="alert">Reminder unavailable. Ask an administrator to check contractor access and assignment permissions.</p>
       )}
       {reminder?.code === 'recent' && (
         <p class="engr-notice" role="status">
@@ -284,7 +284,7 @@ const errorMessage =
       <h2>Assign a technician</h2>
       {technicians.length === 0 ? (
         <>
-          <p>No eligible technician. Check the team record and linked account are both active.</p>
+          <p>No eligible technician. Check that both the technician and account are active.</p>
           {canManageTeam ? (
             <div class="engr-actionbar">
               <a class="engr-btn engr-btn--primary" href={`/admin/technicians/new?order=${encodeURIComponent(wo.id)}`}>Add technician</a>
@@ -395,8 +395,7 @@ const errorMessage =
           <fieldset class="engr-field" style="border:0;padding:0;margin:0">
             <legend style="font-weight:600">Spares used (optional)</legend>
             <p class="engr-field__hint">
-              Choose a rate item to price a line from the rate card, or describe it and leave the
-              rate blank.
+              Choose a rate card item or enter a description without a rate.
             </p>
             <div class="engr-spares" id="spare-rows" />
             <template id="spare-template">
@@ -511,8 +510,7 @@ const errorMessage =
         </ul>
       )}
       <p>
-        Confirm if the repair resolved the issue. Reopen if the fault remains or the repair needs
-        more work.
+        Confirm the repair or reopen if the fault remains.
       </p>
       <div class="engr-actionbar">
         <form method="post" action={`${api}/confirm-closure`}>
@@ -577,7 +575,7 @@ const errorMessage =
           class="engr-form"
         >
           <div class="engr-field">
-            <label for="job-card-file">Attach your company’s job card for review</label>
+            <label for="job-card-file">Job card file</label>
             <input
               type="file"
               class="engr-input"
@@ -588,8 +586,7 @@ const errorMessage =
               aria-describedby="job-card-help"
             />
             <p id="job-card-help" class="engr-field__hint">
-              PDF, JPEG, PNG or WebP up to 2 MB. Uploading a file leaves the work order status
-              unchanged.
+              PDF, JPEG, PNG or WebP, up to 2 MB.
             </p>
           </div>
           <button type="submit" class="engr-btn engr-btn--secondary">

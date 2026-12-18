@@ -55,7 +55,7 @@ const currentAffiliateSelectable = s != null && formAffiliates.some((o) => o.id 
   {
     errorCode === 'conflict' && (
       <p class="engr-error" role="alert">
-        The region was changed by another user or a new code could not be reserved. Reload and try again.
+        Region changed or code unavailable. Reload and retry.
       </p>
     )
   }
@@ -100,8 +100,8 @@ const currentAffiliateSelectable = s != null && formAffiliates.some((o) => o.id 
             ))}
           </select>
           <p class="engr-field__hint">
-            Select an affiliate under the currently selected tenant. The region and its locations retain their existing tenant ownership.
-            {s && !currentAffiliateSelectable && ' This region has not yet been assigned to an affiliate.'}
+            The region and its locations keep the same owner.
+            {s && !currentAffiliateSelectable && ' No affiliate assigned.'}
           </p>
         </div>
         <div class="engr-field">

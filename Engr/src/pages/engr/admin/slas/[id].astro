@@ -98,7 +98,7 @@ const s = sla;
           <label for="assignment_hours">Assign technician (hrs) <span class="engr-field__hint">(optional)</span></label>
           <input type="number" class="engr-input" name="assignment_hours" id="assignment_hours"
             min="1" step="1" value={s?.assignmentHours ?? ''} aria-describedby="assignment-hint" />
-          <p id="assignment-hint" class="engr-field__hint">Hours from contractor acceptance. Applies to all pending assignments on this SLA. Leave blank to disable.</p>
+          <p id="assignment-hint" class="engr-field__hint">From contractor acceptance, including pending assignments. Leave blank to disable.</p>
         </div>
         <div class="engr-field">
           <label for="resolution_hours">

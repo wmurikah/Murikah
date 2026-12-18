@@ -71,7 +71,7 @@ const rateMajor = (rateMinor / 100).toFixed(2);
   {
     errorCode && (
       <p class="engr-error" role="alert">
-        Your claim could not be submitted. Check the details and try again.
+        Claim not submitted. Check the details and retry.
       </p>
     )
   }
@@ -155,10 +155,9 @@ const rateMajor = (rateMinor / 100).toFixed(2);
 
         {canShowForm && (
           <section class="engr-panel" aria-labelledby="clpo-form">
-            <h2 id="clpo-form">Raise the mileage claim for this trip</h2>
+            <h2 id="clpo-form">Mileage claim</h2>
             <p class="engr-field__hint">
-              One claim covers the whole trip, not one per station. The rate is KES {rateMajor} per
-              kilometre; the approver confirms the final amount.
+              One claim per trip at KES {rateMajor}/km, subject to approval.
             </p>
             <form id="claim-mileage"
               method="post"
@@ -191,8 +190,7 @@ const rateMajor = (rateMinor / 100).toFixed(2);
                 />
               </div>
               <p class="engr-subtotal" aria-live="polite">
-                Estimated amount: <span data-amount>KES 0.00</span>. The server confirms the final
-                amount.
+                Estimate · <span data-amount>KES 0.00</span>
               </p>
               <div class="engr-actionbar">
                 <button type="submit" class="engr-btn engr-btn--primary">
