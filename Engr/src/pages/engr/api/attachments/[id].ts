@@ -1,3 +1,4 @@
+import { canReadFile } from '@engr/projects/read';
 export const prerender = false;
 
 import type { APIRoute } from 'astro';
@@ -33,6 +34,8 @@ export const GET: APIRoute = async ({ params, locals }) => {
     if (!actor.perms.includes('workorder.view') || !actor.perms.includes('jobcard.view'))
       return missing();
     if (!(await getWorkOrderForActor(db, actor.orgId, id, scope, actor.userId))) return missing();
+  } else if (row.entity_type === 'project' || row.entity_type === 'project_task') {
+    if (!(await canReadFile(db, actor, row.entity_type, id))) return missing();
   } else return missing();
 
   const result = await db.execute({

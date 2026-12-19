@@ -23,6 +23,7 @@ import '@fontsource-variable/inter/wght.css';
 import '@/styles/global.css';
 import '@/styles/engr.css';
 import { ClientRouter } from 'astro:transitions';
+import { rights as projectRights } from '@engr/projects/read';
 import ListTools from '@/components/engr/ListTools.astro';
 import EngrIcon from '@/components/engr/EngrIcon.astro';
 import { accountInitials, orgDisplayName } from '@engr/format';
@@ -144,6 +145,7 @@ const rawGroups: NavGroup[] = [
             extraBadgeKeys: ['stationConfirmations'],
           }
         : null,
+      engr && projectRights(engr).allowed ? { href: '/projects', label: 'Projects', icon: 'operations' } : null,
       has('pm.view')
         ? { href: '/pm', label: 'Maintenance', icon: 'maintenance', badgeKey: 'maintenance' }
         : null,

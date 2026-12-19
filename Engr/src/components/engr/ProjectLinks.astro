@@ -1,0 +1,24 @@
+---
+import { getDb } from '@engr/db';
+import { getEngrEnv } from '@engr/env';
+import { relatedTasks } from '@engr/projects/read';
+interface Props {
+  kind: 'request' | 'order';
+  id: string;
+}
+const { kind, id } = Astro.props;
+const actor = Astro.locals.engr;
+const links = actor
+  ? await relatedTasks(await getDb(getEngrEnv(), Astro.locals), actor, kind, id)
+  : [];
+---
+
+{
+  links.map((t) => (
+    <p>
+      <a class="engr-link" href={'/projects/' + t.project_id + '?tab=tasks#t-' + t.id}>
+        {t.project_no} · {t.title}
+      </a>
+    </p>
+  ))
+}

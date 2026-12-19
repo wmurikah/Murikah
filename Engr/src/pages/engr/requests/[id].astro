@@ -1,4 +1,5 @@
 ---
+import ProjectLinks from '@/components/engr/ProjectLinks.astro';
 import EngrIcon from '@/components/engr/EngrIcon.astro';
 import {label,failure} from '@engr/workflow/presentation';
 export const prerender = false;
@@ -154,6 +155,7 @@ const errorMessage = errorCode
       <p class="engr-empty">That request was not found in your organisation.</p>
     ) : (
       <>
+        <ProjectLinks kind="request" id={detail.id} />
         <TaskSummary fallbackStatus={label(status)} kind="service_request" id={detail.id} actionLink={requestAction}
           button={requestAction === '#review-assignment' ? 'Review assignment'
             : requestAction === '#engineering-queue' ? 'Assign engineer'

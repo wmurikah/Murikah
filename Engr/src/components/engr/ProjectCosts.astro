@@ -1,0 +1,140 @@
+---
+import { formatMoneyMinor } from '@engr/format';
+import type { Project, Task } from '@engr/projects/read';
+import { permissions } from '@engr/projects/read';
+import type { ledger } from '@engr/projects/ledger';
+import { label } from '@engr/workflow/presentation';
+import Form from './ProjectForm.astro';
+interface Props {
+  project: Project;
+  tasks: Task[];
+  costs: Awaited<ReturnType<typeof ledger>>;
+}
+const { project: p, tasks, costs: c } = Astro.props;
+const a = Astro.locals.engr!,
+  r = permissions(a, p);
+const money = (v: number) => formatMoneyMinor(v, p.currency);
+const title = (id: string) => tasks.find((t) => t.id === id)?.title;
+---
+
+{
+  c.issue ? (
+    <p class="engr-error" role="alert">
+      {c.issue}
+    </p>
+  ) : (
+    <>
+      <div class="pr-stats">
+        {[
+          ['Budget', p.budget_minor],
+          ['Approved', c.approved],
+          ['Remaining', p.budget_minor - c.approved],
+          ['Pending', c.pending],
+        ].map(([name, v]) => (
+          <div>
+            <small>{name}</small>
+            <strong>{money(Number(v))}</strong>
+          </div>
+        ))}
+      </div>
+      {p.budget_minor < c.approved + c.pending && (
+        <p class="engr-notice">Approved and pending costs exceed the budget.</p>
+      )}
+    </>
+  )
+}
+<h2>Internal costs</h2>
+{!c.internal.length && <p class="engr-empty">No internal costs submitted.</p>}
+{
+  c.internal.map((i) => (
+    <section class="engr-panel pr-stack">
+      <div class="pr-row">
+        <>
+          <strong>
+            {i.reference} · {money(i.amount_minor)}
+          </strong>
+          <span>{i.state}</span>
+        </>
+      </div>
+      <p>
+        {title(i.task_id)} · {i.name}
+      </p>
+      {r.active &&
+        r.manage &&
+        a.perms.includes('cost.approve') &&
+        i.state === 'Pending' &&
+        (i.maker_id === a.userId ? (
+          <small>Another manager must review your cost.</small>
+        ) : (
+          <Form project={p}>
+            <input type="hidden" name="cost" value={i.id} />
+            <label>
+              Decision note (required for rejection)
+              <input class="engr-input" name="note" maxlength="2000" />
+            </label>
+            <div class="engr-actionbar">
+              <button class="engr-btn engr-btn--primary" name="action" value="approveCost">
+                Approve cost
+              </button>
+              <button class="engr-btn engr-btn--secondary" name="action" value="rejectCost">
+                Reject cost
+              </button>
+            </div>
+          </Form>
+        ))}
+    </section>
+  ))
+}
+<h2>Contractor costs</h2>
+{c.missing.map((t) => <p class="engr-notice">Awaiting contractor cost · {t.title}</p>)}
+{
+  !c.vendor.length ? (
+    <p class="engr-empty">No linked contractor costs.</p>
+  ) : (
+    <>
+      <p>
+        Bill balances include all items on the bill. Only work costs count towards project spend.
+      </p>
+      <div class="engr-tablewrap">
+        <table class="engr-table" aria-label="Project contractor costs">
+          <thead>
+            <tr>
+              {['Order', 'Cost', 'Status', 'Bill', 'Bill total', 'Paid', 'Outstanding'].map((s) => (
+                <th scope="col">{s}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {c.vendor.map((i) => (
+              <tr>
+                <td>{i.wo_no}</td>
+                <td>
+                  {a.perms.includes('cost.view') ? (
+                    <a class="engr-link" href={'/costs/' + i.id}>
+                      {formatMoneyMinor(i.total_minor, i.currency)}
+                    </a>
+                  ) : (
+                    formatMoneyMinor(i.total_minor, i.currency)
+                  )}
+                </td>
+                <td>{label(i.status)}</td>
+                <td>
+                  {i.bill_id && a.perms.includes('bill.view') ? (
+                    <a class="engr-link" href={'/bills/' + i.bill_id}>
+                      {i.bill_no} · {label(i.bill_status || '')}
+                    </a>
+                  ) : (
+                    i.bill_no || '—'
+                  )}
+                </td>
+                {[i.bill_total, i.paid, i.bill_total - i.paid].map((n) => (
+                  <td>{i.bill_id ? formatMoneyMinor(n, i.bill_currency ?? p.currency) : '—'}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  )
+}

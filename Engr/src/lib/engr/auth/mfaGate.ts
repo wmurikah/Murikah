@@ -56,6 +56,7 @@ export function isSensitiveMutationPath(appPath: string, method: string): boolea
 
 const ALLOWED_NEXT_SECTIONS = [
   '/admin',
+  '/projects',
   '/requests',
   '/rfqs',
   '/lpos',
