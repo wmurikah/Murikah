@@ -1,3 +1,4 @@
+import {projects} from '../db/migrations/013_projects.ts';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -56,6 +57,7 @@ test('Turso Web RBAC script upgrades migration 005 without transaction keywords 
     await regionAffiliateAssignments.up(client);
     await stationAffiliateWithinTenant.up(client);
     await attachmentContent.up(client);
+    await projects.up(client);
     await verifySchemaContract(client);
     const check = readFileSync(
       new URL('../db/turso-web/13_check_comprehensive_rbac.sql', import.meta.url),

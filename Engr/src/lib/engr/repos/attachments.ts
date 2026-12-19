@@ -41,7 +41,7 @@ export async function parseUpload(value: unknown, allowVideo = false): Promise<U
 export function insertUpload(
   orgId: string,
   userId: string,
-  type: 'service_request' | 'work_order_job_card',
+  type: 'service_request' | 'work_order_job_card' | 'project' | 'project_task',
   entityId: string,
   upload: Upload,
 ): InStatement {

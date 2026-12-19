@@ -10,6 +10,7 @@ import { controlledAssetTransfers } from './009_controlled_asset_transfers.ts';
 import { regionAffiliateAssignments } from './010_region_affiliate_assignments.ts';
 import { stationAffiliateWithinTenant } from './011_station_affiliate_within_tenant.ts';
 import { attachmentContent } from './012_attachment_content.ts';
+import { projects } from './013_projects.ts';
 
 export const migrations = [
   initialSchema,
@@ -24,4 +25,5 @@ export const migrations = [
   regionAffiliateAssignments,
   stationAffiliateWithinTenant,
   attachmentContent,
+  projects,
 ];

@@ -35,6 +35,7 @@ const canCosts = can(Astro.locals, 'cost.view');
 const canBills = can(Astro.locals, 'bill.view');
 
 if (!allowed) {
+  if (engr.roles.includes('INTERNAL_TECHNICIAN')) return Astro.redirect('/projects');
   if (engr.roles.includes('TECHNICIAN')) return Astro.redirect('/technician/workorders');
   if (engr.roles.includes('CONTRACTOR')) return Astro.redirect('/contractor/workorders');
   if (engr.roles.includes('STATION_MANAGER')) return Astro.redirect('/workorders');

@@ -1,0 +1,31 @@
+---
+import type { Project } from '@engr/projects/read';
+interface Props {
+  project?: Project;
+  task?: string;
+  action?: string;
+  file?: boolean;
+}
+const { project, task, action, file } = Astro.props;
+---
+
+<form
+  class="pr-form"
+  action="/api/projects"
+  method="post"
+  enctype={file ? 'multipart/form-data' : undefined}
+>
+  {
+    project && (
+      <>
+        <>
+          <input type="hidden" name="project" value={project.id} />
+          <input type="hidden" name="version" value={project.version} />
+        </>
+      </>
+    )
+  }
+  {task && <input type="hidden" name="task" value={task} />}
+  {action && <input type="hidden" name="action" value={action} />}
+  <slot />
+</form>

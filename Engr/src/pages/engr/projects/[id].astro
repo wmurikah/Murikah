@@ -1,0 +1,441 @@
+---
+export const prerender = false;
+import EngrLayout from '@/layouts/EngrLayout.astro';
+import Icon from '@/components/engr/EngrIcon.astro';
+import Form from '@/components/engr/ProjectForm.astro';
+import Fields from '@/components/engr/ProjectFields.astro';
+import Tasks from '@/components/engr/ProjectTasks.astro';
+import Schedule from '@/components/engr/ProjectSchedule.astro';
+import Costs from '@/components/engr/ProjectCosts.astro';
+import { getDb } from '@engr/db';
+import { getEngrEnv } from '@engr/env';
+import { JOB_CARD_TYPES } from '@engr/repos/attachments';
+import {
+  choices,
+  projects,
+  tasks,
+  members,
+  permissions,
+  employees,
+  events,
+  documents,
+} from '@engr/projects/read';
+import { ledger } from '@engr/projects/ledger';
+import { errors } from '@engr/projects/write';
+import { historyTime } from '@engr/workHistory';
+import { eatDateString } from '@engr/time';
+import '@/styles/projects.css';
+const a = Astro.locals.engr;
+if (!a) return Astro.redirect('/login');
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+const db = await getDb(getEngrEnv(), Astro.locals);
+const p = (await projects(db, a, Astro.params.id))[0];
+if (!p) return new Response('Project unavailable', { status: 404 });
+const r = permissions(a, p);
+const limited = r.external || (r.field && !r.engineer && !r.manage && !r.finance);
+const url = '/projects/' + p.id,
+  query = Astro.url.searchParams;
+const tabs = [
+  ...(!limited ? [['schedule', 'Schedule', 'maintenance']] : []),
+  ['tasks', 'Tasks', 'actions'],
+  ...(r.plan ? [['team', 'Team', 'users']] : []),
+  ...(r.financial ? [['costs', 'Costs', 'finance']] : []),
+  ...(r.plan || r.site ? [['handover', 'Handover', 'shield']] : []),
+  ...(r.plan ? [['history', 'History', 'audit']] : []),
+];
+const tab = tabs.find(([k]) => query.get('tab') === k)?.[0] ?? tabs[0][0];
+const err = query.get('error') ?? '';
+const all = await tasks(db, a, p.id);
+const live = all.filter((t) => t.state !== 'Cancelled');
+const finished = live.filter((t) => t.state === 'Complete').length;
+const progress = live.length
+  ? Math.round(live.reduce((n, t) => n + t.progress, 0) / live.length)
+  : 0;
+const today = eatDateString(new Date());
+const team = r.plan ? await members(db, p) : [];
+const people = tab === 'team' && r.manage ? await employees(db, p.org_id) : [];
+const eligible = people.filter(
+  (u, i) =>
+    u.code !== 'INTERNAL_TECHNICIAN' &&
+    people.findIndex((v) => v.id === u.id && v.code !== 'INTERNAL_TECHNICIAN') === i,
+);
+const options: Awaited<ReturnType<typeof choices>> =
+  tab === 'tasks' && r.active && (r.plan || all.some((t) => t.owner_id === a.userId))
+    ? await choices(db, p)
+    : [[], [], [], []];
+const costs = (tab === 'costs' || tab === 'handover') && r.financial ? await ledger(db, p) : null;
+const history =
+  tab === 'history' ||
+  (tab === 'tasks' && !r.external && !r.viewer && !r.finance) ||
+  tab === 'handover'
+    ? await events(db, p)
+    : [];
+const files = tab === 'tasks' || tab === 'handover' ? await documents(db, p) : [];
+const canSite =
+  p.state === 'Site review' &&
+  p.site_user === a.userId &&
+  a.perms.includes('jobcard.confirm') &&
+  !r.pm;
+const close =
+  p.state === 'Handover' && r.manage && p.site_by !== a.userId && p.submitted_by !== a.userId;
+const ready =
+  live.length > 0 &&
+  finished === live.length &&
+  costs?.settled &&
+  costs.approved <= p.budget_minor &&
+  p.site_user;
+const handoff = history.find((h) =>
+  ['Handover submitted', 'Handover returned', 'Site accepted', 'Project closed'].includes(h.event),
+);
+---
+
+<EngrLayout title={p.project_no}>
+  <div class="pr">
+    <div class="engr-page-head">
+      <div>
+        <h1>{p.name}</h1><p class="engr-lead">
+          {p.project_no} · {p.station} · {p.delivery} · {p.state}
+        </p>
+      </div>
+      <div class="engr-actionbar">
+        <a class="engr-btn engr-btn--secondary" href="/projects">Projects</a>{
+          r.plan && r.active && (
+            <a class="engr-btn engr-btn--primary" href={url + '?tab=tasks&add=1#add'}>
+              Add task
+            </a>
+          )
+        }
+      </div>
+    </div>
+    {
+      err && (
+        <p class="engr-error" role="alert">
+          {Object.hasOwn(errors, err) ? errors[err as keyof typeof errors] : errors.invalid}
+        </p>
+      )
+    }
+    {
+      query.has('saved') && (
+        <p role="status" class="engr-notice">
+          Saved.
+        </p>
+      )
+    }
+    <nav class="pr-nav" aria-label="Project">
+      {
+        tabs.map(([k, title, ic]) => (
+          <a href={url + '?tab=' + k} aria-current={tab === k ? 'page' : undefined}>
+            <Icon name={ic} />
+            {title}
+          </a>
+        ))
+      }
+    </nav>
+    {
+      tab === 'schedule' && (
+        <>
+          <div class="pr-stats">
+            <div>
+              <>
+                <small>Progress</small>
+                <strong>{progress}%</strong>
+              </>
+            </div>
+            <div>
+              <>
+                <small>Tasks complete</small>
+                <strong>
+                  {finished} / {live.length}
+                </strong>
+              </>
+            </div>
+            <div>
+              <>
+                <small>Overdue</small>
+                <strong>
+                  {live.filter((t) => t.state !== 'Complete' && t.end_day < today).length}
+                </strong>
+              </>
+            </div>
+            <div>
+              <>
+                <small>Project manager</small>
+                <strong>{p.manager}</strong>
+              </>
+            </div>
+            <div>
+              <>
+                <small>Handover</small>
+                <strong>{p.end_day}</strong>
+              </>
+            </div>
+          </div>
+          <Schedule project={p} tasks={live} />
+        </>
+      )
+    }
+    {
+      tab === 'team' && (
+        <>
+          <section class="engr-panel pr-stack">
+            <h2>Project team</h2>
+            <div class="pr-row">
+              <>
+                <strong>{p.manager}</strong>
+                <span>Project manager</span>
+              </>
+            </div>
+            <div class="pr-row">
+              <>
+                <strong>{p.site_name || 'Not assigned'}</strong>
+                <span>Location manager · {p.station}</span>
+              </>
+            </div>
+            {team.map((m) => (
+              <div class="pr-row">
+                <strong>
+                  {m.name} {!m.active && '· Access inactive'}
+                </strong>
+                <span>{m.duty}</span>
+                {r.manage && (r.active || p.state === 'On hold') && (
+                  <details>
+                    <summary>Remove</summary>
+                    <Form project={p} action="removeMember">
+                      <input type="hidden" name="member" value={m.id} />
+                      <label>
+                        Reason
+                        <input required class="engr-input" name="note" maxlength="2000" />
+                      </label>
+                      <button class="engr-btn engr-btn--secondary">Remove from project</button>
+                    </Form>
+                  </details>
+                )}
+              </div>
+            ))}
+            {[...new Set(live.map((t) => t.contractor).filter(Boolean))].map((name) => (
+              <div class="pr-row">
+                <strong>{name}</strong>
+                <span>Contractor · Assigns own technicians</span>
+              </div>
+            ))}
+          </section>
+          {r.manage && (r.active || p.state === 'On hold') && (
+            <>
+              <section class="engr-panel pr-stack">
+                <h2>Assign a project role</h2>
+                {['Engineer', 'Internal technician'].map((duty) => {
+                  const pool = (duty === 'Engineer' ? eligible : people).filter(
+                    (u, i, arr) =>
+                      arr.findIndex((v) => v.id === u.id) === i &&
+                      u.id !== p.manager_id &&
+                      !team.some((m) => m.id === u.id),
+                  );
+                  return (
+                    <details>
+                      <summary>{duty}</summary>
+                      {!pool.length ? (
+                        <p>No eligible employees. Check active accounts under Users.</p>
+                      ) : (
+                        <Form project={p} action="addMember">
+                          <input name="duty" type="hidden" value={duty} />
+                          <label>
+                            Eligible employee
+                            <select name="member" class="engr-select" required>
+                              <option value="">Select employee</option>
+                              {pool.map((u) => (
+                                <option value={u.id}>{u.name}</option>
+                              ))}
+                            </select>
+                          </label>
+                          <button class="engr-btn engr-btn--primary">
+                            Assign {duty.toLowerCase()}
+                          </button>
+                        </Form>
+                      )}
+                    </details>
+                  );
+                })}
+                <p>
+                  Location managers come from{' '}
+                  <a class="engr-link" href={'/admin/stations/' + p.station_id}>
+                    location setup
+                  </a>
+                  . Select contractors per task.
+                </p>
+              </section>
+              <details class="engr-panel">
+                <summary>Change PM, dates or budget</summary>
+                <Form project={p} action="settings">
+                  <Fields
+                    project={p}
+                    people={eligible.filter((u) => !team.some((m) => m.id === u.id))}
+                    currency={p.currency}
+                  />
+                </Form>
+              </details>
+            </>
+          )}
+        </>
+      )
+    }
+    {
+      tab === 'tasks' && (
+        <>
+          <Tasks project={p} team={team} tasks={all} options={options} files={files} />
+          {!r.external &&
+            !r.viewer &&
+            history
+              .filter(
+                (h) =>
+                  ['Revision requested', 'Cost rejected', 'Technical review complete'].includes(
+                    h.event,
+                  ) &&
+                  all.some(
+                    (t) =>
+                      t.task_no === h.task_no &&
+                      (r.plan || t.worker_id === a.userId || t.owner_id === a.userId),
+                  ),
+              )
+              .map((h) => (
+                <p>
+                  Task {h.task_no} · {h.note}
+                </p>
+              ))}
+        </>
+      )
+    }
+    {tab === 'costs' && costs && <Costs project={p} tasks={all} costs={costs} />}
+    {
+      tab === 'handover' && (
+        <>
+          <section class="engr-panel pr-stack">
+            <h2>Handover · {p.state}</h2>
+            <p>
+              {finished} of {live.length} tasks complete · Site manager ·{' '}
+              {p.site_name || 'Not assigned'}
+            </p>
+            {costs && (
+              <p>
+                {costs.issue ||
+                  (!costs.settled
+                    ? 'Resolve outstanding costs and bills.'
+                    : costs.approved > p.budget_minor
+                      ? 'Approved costs exceed budget.'
+                      : 'Recorded costs reconciled.')}
+              </p>
+            )}
+            {handoff && (
+              <p>
+                {handoff.event} · {handoff.name} · {handoff.note}
+              </p>
+            )}
+            {files
+              .filter((f) => f.entity_id === p.id)
+              .map((f) => (
+                <a class="engr-link" href={'/api/attachments/' + f.id}>
+                  {f.name}
+                </a>
+              ))}
+            {r.pm &&
+              r.active &&
+              (ready ? (
+                <Form project={p} action="submit" file>
+                  <label>
+                    Completion summary
+                    <textarea required class="engr-input" name="note" maxlength="2000" />
+                  </label>
+                  <label>
+                    Handover document (optional · 2 MB)
+                    <input type="file" name="file" accept={JOB_CARD_TYPES} />
+                  </label>
+                  <button class="engr-btn engr-btn--primary">Request site acceptance</button>
+                </Form>
+              ) : (
+                <p>Complete the tasks, confirm the site manager and reconcile costs first.</p>
+              ))}
+            {canSite && (
+              <Form project={p} action="site" file>
+                <label>
+                  Site comments
+                  <textarea class="engr-input" name="note" maxlength="2000" />
+                </label>
+                <label>
+                  Site report (optional · 2 MB)
+                  <input name="file" type="file" accept={JOB_CARD_TYPES} />
+                </label>
+                <button class="engr-btn engr-btn--primary">Confirm site acceptance</button>
+              </Form>
+            )}
+            {close && (
+              <Form project={p} action="close">
+                <label>
+                  Closure note
+                  <input class="engr-input" name="note" required maxlength="2000" />
+                </label>
+                <label class="pr-check">
+                  <input type="checkbox" name="confirm" required value="yes" />I verified site
+                  acceptance, asset updates, maintenance and final costs. Closure ends editing.
+                </label>
+                <button class="engr-btn engr-btn--primary">Close project</button>
+              </Form>
+            )}
+            {p.state === 'Handover' && !close && (
+              <p>Awaiting independent engineering manager approval.</p>
+            )}
+            {(canSite || (r.manage && ['Site review', 'Handover'].includes(p.state))) && (
+              <Form project={p} action="return">
+                <label>
+                  Reason for revision
+                  <input class="engr-input" name="note" required maxlength="2000" />
+                </label>
+                <button class="engr-btn engr-btn--secondary">Return to PM</button>
+              </Form>
+            )}
+          </section>
+          {r.manage && (r.active || p.state === 'On hold') && (
+            <details class="engr-panel">
+              <summary>Project status</summary>
+              <Form project={p}>
+                <label>
+                  Reason
+                  <input class="engr-input" name="note" required maxlength="2000" />
+                </label>
+                <div class="engr-actionbar">
+                  <button
+                    class="engr-btn engr-btn--secondary"
+                    name="action"
+                    value={r.active ? 'pause' : 'resume'}
+                  >
+                    {r.active ? 'Put on hold' : 'Resume project'}
+                  </button>
+                  {!live.length && (
+                    <button class="engr-btn engr-btn--danger" name="action" value="cancelProject">
+                      Cancel empty project
+                    </button>
+                  )}
+                </div>
+              </Form>
+            </details>
+          )}
+        </>
+      )
+    }
+    {
+      tab === 'history' && (
+        <section class="engr-panel pr-stack">
+          <h2>Activity</h2>
+          {history.map((h) => (
+            <div>
+              <strong>
+                {h.event}
+                {h.task_no && ' · Task ' + h.task_no}
+              </strong>{' '}
+              · {h.name} · {historyTime(h.created_at)?.local}
+              <p>{h.note}</p>
+            </div>
+          ))}
+        </section>
+      )
+    }
+  </div></EngrLayout
+>

@@ -6,6 +6,7 @@ export const OPERATIONAL_ROLE_CODES = [
   'STATION_MANAGER',
   'CONTRACTOR',
   'TECHNICIAN',
+  'INTERNAL_TECHNICIAN',
   'VIEWER',
 ] as const;
 
@@ -18,6 +19,7 @@ export const STANDARD_ROLE_CODES = [
   'FINANCIAL_CONTROLLER',
   'CONTRACTOR',
   'TECHNICIAN',
+  'INTERNAL_TECHNICIAN',
   'VIEWER',
 ] as const;
 

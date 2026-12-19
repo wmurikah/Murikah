@@ -1,0 +1,100 @@
+---
+import { daysBetween, addDays, eatDateString } from '@engr/time';
+import type { Project, Task } from '@engr/projects/read';
+interface Props {
+  project: Project;
+  tasks: Task[];
+}
+const { project: p, tasks } = Astro.props;
+const span = daysBetween(p.start_day, p.end_day) + 1;
+const offset = (d: string) => (daysBetween(p.start_day, d) * 100) / span;
+const today = offset(eatDateString(new Date()));
+const url = '/projects/' + p.id + '?tab=tasks#t-';
+---
+
+{
+  tasks.length === 0 ? (
+    <p class="engr-empty">No scheduled tasks.</p>
+  ) : (
+    <>
+      <div class="pr-row">
+        <>
+          <h2>Gantt chart</h2>
+          <small>
+            Blue · Internal &nbsp; Gold · Contractor &nbsp; Green · Complete &nbsp; Dashed · Today
+          </small>
+        </>
+      </div>
+      <div class="pr-timeline" tabindex="0" role="region" aria-label="Task schedule">
+        <div class="pr-line">
+          <>
+            <b>Task · Delivery</b>
+            <div class="pr-ticks">
+              {[0, 1, 2, 3].map((n) => (
+                <small>{addDays(p.start_day, Math.floor((n * span) / 4))}</small>
+              ))}
+            </div>
+          </>
+        </div>
+        {tasks.map((t) => (
+          <div class="pr-line">
+            <a href={url + t.id} class="engr-link">
+              {t.task_no} · {t.title} · {t.progress}%<br />
+              <small>
+                {t.worker || t.contractor} · {t.state}
+              </small>
+            </a>
+            <div class="pr-ticks" aria-hidden="true">
+              <div
+                class:list={[
+                  'pr-bar',
+                  { vendor: t.contractor_id, finished: t.state === 'Complete' },
+                ]}
+                title={t.start_day + ' – ' + t.end_day}
+                style={{
+                  left: offset(t.start_day) + '%',
+                  width:
+                    Math.max(0.35, ((daysBetween(t.start_day, t.end_day) + 1) * 100) / span) + '%',
+                }}
+              >
+                <span style={{ width: t.progress + '%' }} />
+              </div>
+              {today >= 0 && today < 100 && <i class="pr-today" style={{ left: today + '%' }} />}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div class="engr-tablewrap">
+        <table class="engr-table" aria-label="Task register">
+          <thead>
+            <tr>
+              {['Task', 'Start', 'Due', 'After', 'Engineer', 'Delivery', 'Status', 'Progress'].map(
+                (s) => (
+                  <th scope="col">{s}</th>
+                ),
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {tasks.map((t) => (
+              <tr>
+                <td>
+                  <a class="engr-record-link" href={url + t.id}>
+                    {t.task_no} · {t.title}
+                  </a>
+                </td>
+                <td>{t.start_day}</td>
+                <td>{t.end_day}</td>
+                <td>{t.predecessors || '—'}</td>
+                <td>{t.owner}</td>
+                <td>{t.worker || t.contractor}</td>
+                <td>{t.blocked ? 'Waiting' : t.state}</td>
+                <td>{t.progress}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  )
+}
