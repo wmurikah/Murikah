@@ -6,10 +6,10 @@
  * assistive tech. The product is marked noindex; it is an authenticated app.
  *
  * When signed in, a persistent left sidebar groups the destinations (Overview,
- * Operations, Procurement, Finance, Service Setup, Administration) into collapsible sections, each with a category
+ * Operations, Projects, Procurement, Finance, Service Setup, Administration) into collapsible sections, each with a category
  * icon and user-specific pending-work counts. Only
  * items the user holds a permission for are rendered, so a contractor sees a
- * much shorter menu than an owner. Overview, Operations and Procurement
+ * much shorter menu than an owner. Overview, Operations, Projects and Procurement
  * start expanded; other sections remain collapsed. Users may toggle sections
  * independently (more than one group can be open). On
  * narrow screens the sidebar is a drawer. Native details work without JavaScript.
@@ -43,6 +43,9 @@ const engr = Astro.locals.engr;
 const path = Astro.locals.engrPath ?? Astro.url.pathname;
 const isActive = (href: string) => path === href || path.startsWith(href + '/');
 
+const projectAccess = engr && projectRights(engr);
+const showProjectTasks = projectAccess?.allowed &&
+  (projectAccess.engineer || projectAccess.field || projectAccess.site);
 const has = (key: string) => engr?.perms.includes(key) ?? false;
 const roles = engr?.roles ?? [];
 const dataScope = actorDataScope(roles);
@@ -145,13 +148,24 @@ const rawGroups: NavGroup[] = [
             extraBadgeKeys: ['stationConfirmations'],
           }
         : null,
-      engr && projectRights(engr).allowed ? { href: '/projects', label: 'Projects', icon: 'operations' } : null,
       has('pm.view')
         ? { href: '/pm', label: 'Maintenance', icon: 'maintenance', badgeKey: 'maintenance' }
         : null,
       has('assets.view') || has('assets.transfer.request') || has('assets.transfer.approve') ||
       has('assets.transfer.dispatch') || has('assets.transfer.receive')
         ? { href: '/admin/assets', label: 'Assets', icon: 'assets', badgeKey: 'assetTransfers' }
+        : null,
+    ]),
+  },
+  {
+    label: 'Projects',
+    icon: 'projects',
+    items: visibleNavItems([
+      projectAccess?.allowed
+        ? { href: '/projects', label: 'Capital & Special Projects', icon: 'projects' }
+        : null,
+      showProjectTasks
+        ? { href: '/actions?view=projects', label: 'My project tasks', icon: 'actions' }
         : null,
     ]),
   },
@@ -258,7 +272,9 @@ const rawGroups: NavGroup[] = [
 ];
 const groups = rawGroups.filter((g) => g.items.length > 0);
 const activeItem = (item: NavItem) =>
-  (item.match ?? [item.href]).some((m) => (m === '/' ? path === '/' : isActive(m)));
+  path === '/actions' && Astro.url.searchParams.get('view') === 'projects' && showProjectTasks
+    ? item.href === '/actions?view=projects'
+    : (item.match ?? [item.href]).some((m) => (m === '/' ? path === '/' : isActive(m)));
 const groupActive = (group: NavGroup) => group.items.some(activeItem);
 ---
 
@@ -343,7 +359,7 @@ const groupActive = (group: NavGroup) => group.items.some(activeItem);
                   class="engr-navgroup"
                   data-nav-group
                   data-nav-group-label={group.label}
-                  open={['Overview', 'Operations', 'Procurement'].includes(group.label)}
+                  open={['Overview', 'Operations', 'Projects', 'Procurement'].includes(group.label)}
                   data-active={groupActive(group) ? 'yes' : undefined}
                 >
                   <summary class="engr-navgroup__summary">

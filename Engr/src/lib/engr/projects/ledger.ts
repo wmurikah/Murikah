@@ -90,3 +90,14 @@ export async function ledger(db: SqlExecutor, p: Project) {
     );
   return { internal, vendor, approved, pending, settled, issue, missing };
 }
+
+// Field staff may correct their own entries without access to the full ledger.
+export function pendingCosts(db: SqlExecutor, p: Project, user: string) {
+  return rows<Pick<Cost, 'id' | 'reference' | 'task_id' | 'amount_minor'>>(
+    db,
+    "SELECT id,reference,task_id,amount_minor FROM project_internal_costs WHERE org_id=? AND project_id=? AND maker_id=? AND state='Pending'",
+    p.org_id,
+    p.id,
+    user,
+  );
+}

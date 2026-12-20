@@ -1,12 +1,14 @@
 ---
+import { sampleNumber } from '@engr/projects/sample';
 import type { Project, Option } from '@engr/projects/read';
 interface Props {
   project?: Project;
   people: Option[];
   sites?: Option[];
+  lockSite?: boolean;
   currency: string;
 }
-const { project: p, people, sites, currency } = Astro.props;
+const { project: p, people, sites, currency, lockSite } = Astro.props;
 ---
 
 <label
@@ -23,21 +25,22 @@ const { project: p, people, sites, currency } = Astro.props;
     <div class="pr-pair">
       <label>
         Location
-        <select class="engr-select" name="station" required>
+        <select class="engr-select" name="station" required disabled={lockSite}>
           <option value="">Choose location</option>
           {sites.map((s) => (
-            <option value={s.id}>{s.name}</option>
+            <option value={s.id} selected={s.id === p?.station_id}>
+              {s.name}
+            </option>
           ))}
         </select>
+        {lockSite && <small>Location fixed by linked work.</small>}
       </label>
       <label>
         Delivery
-        <select class="engr-select" name="delivery">
-          <>
-            <option>Mixed</option>
-            <option>Internal</option>
-            <option>Contractor</option>
-          </>
+        <select class="engr-select" name="delivery" disabled={p?.project_no === sampleNumber}>
+          {['Mixed', 'Internal', 'Contractor'].map((d) => (
+            <option selected={d === p?.delivery}>{d}</option>
+          ))}
         </select>
       </label>
     </div>

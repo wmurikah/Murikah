@@ -1,5 +1,8 @@
 ---
 /** A compact table of work orders, each linking to its detail under basePath. */
+import { projectWorkIds } from '@engr/projects/read';
+import { getDb } from '@engr/db';
+import { getEngrEnv } from '@engr/env';
 import ContractorDecision from './ContractorDecision.astro';
 import type { WorkOrderListRow } from '@engr/repos/workOrders';
 import { assignmentReview } from '@engr/repos/workOrderQueues';
@@ -26,6 +29,9 @@ const actor = Astro.locals.engr!;
 const contractor = actorDataScope(actor.roles) === 'contractor';
 const canAssign = contractor && actor.perms.includes('workorder.assign_technician');
 const now = Date.now();
+const linked = rows.length
+  ? await projectWorkIds(await getDb(getEngrEnv(), Astro.locals), actor.orgId, 'order', rows)
+  : new Set<string>();
 ---
 
 {
@@ -57,6 +63,7 @@ const now = Date.now();
               Raised
             </th>
             <th scope="col">Status</th>
+            {linked.size > 0 && <th scope="col">Work type</th>}
             <th scope="col">Actions</th>
           </tr>
         </thead>
@@ -102,6 +109,7 @@ const now = Date.now();
                     {deadline && <small data-search-text class:list={['assignment-note', { overdue: deadline.overdue }]}>{deadline.text}</small>}
                   </span>
                 </td>
+                {linked.size > 0 && <td>{linked.has(r.id) ? 'Project' : 'Operational'}</td>}
                 <td class="engr-row-actions">
                   {canAssign && r.status === 'CONTRACTOR_ACCEPTED' && (
                     <a class="engr-btn engr-btn--primary assign-button"

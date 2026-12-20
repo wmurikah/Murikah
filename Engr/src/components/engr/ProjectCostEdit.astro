@@ -1,0 +1,48 @@
+---
+import type { Project } from '@engr/projects/read';
+import type { pendingCosts } from '@engr/projects/ledger';
+import Form from './ProjectForm.astro';
+import Icon from './EngrIcon.astro';
+interface Props {
+  project: Project;
+  cost: Awaited<ReturnType<typeof pendingCosts>>[number];
+  fromTask?: boolean;
+}
+const { project, cost, fromTask } = Astro.props;
+---
+
+<details>
+  <summary
+    ><Icon name="pencil" size={16} />
+    {fromTask ? cost.reference + ' · Pending' : 'Edit cost'}</summary
+  >
+  <Form project={project} task={fromTask ? cost.task_id : undefined} action="editCost">
+    <input type="hidden" name="cost" value={cost.id} />
+    <div class="pr-pair">
+      <label
+        >Reference and description<input
+          required
+          class="engr-input"
+          maxlength="120"
+          name="name"
+          value={cost.reference}
+        /></label
+      >
+      <label
+        >Amount · {project.currency}<input
+          required
+          class="engr-input"
+          type="number"
+          step="0.01"
+          min="0.01"
+          name="amount"
+          value={cost.amount_minor / 100}
+        /></label
+      >
+    </div>
+    <label
+      >Reason for change<input class="engr-input" name="note" required maxlength="2000" /></label
+    >
+    <button class="engr-btn engr-btn--secondary">Save cost</button>
+  </Form>
+</details>

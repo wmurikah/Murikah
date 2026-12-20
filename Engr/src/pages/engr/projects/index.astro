@@ -1,6 +1,8 @@
 ---
 export const prerender = false;
 import EngrLayout from '@/layouts/EngrLayout.astro';
+import Icon from '@/components/engr/EngrIcon.astro';
+import { sampleNumber, sampleTitle } from '@engr/projects/sample';
 import Form from '@/components/engr/ProjectForm.astro';
 import Fields from '@/components/engr/ProjectFields.astro';
 import { getDb } from '@engr/db';
@@ -18,7 +20,9 @@ const db = await getDb(getEngrEnv(), Astro.locals);
 const ready =
   (await db.execute("SELECT 1 FROM sqlite_schema WHERE name='projects' AND type='table'")).rows
     .length > 0;
-const list = ready ? await projects(db, a) : [];
+const visible = ready ? await projects(db, a) : [];
+const list = visible.filter((p) => p.project_no !== sampleNumber);
+const sample = visible.find((p) => p.project_no === sampleNumber);
 const [sites, users, org] =
   ready && r.manage
     ? await Promise.all([
@@ -41,10 +45,15 @@ const late = (end: string, state: string) =>
   end < eatDateString(new Date()) && !['Complete', 'Cancelled'].includes(state);
 ---
 
-<EngrLayout title="Projects">
+<EngrLayout title="Capital & Special Projects">
   <div class="pr">
     <div class="engr-page-head">
-      <h1>Projects</h1>{
+      <div>
+        <h1>Capital &amp; Special Projects</h1>
+        <p class="engr-lead">
+          Plan milestones, budgets and handover. Use Operations for routine jobs.
+        </p>
+      </div>{
         r.manage && ready && (
           <a class="engr-btn engr-btn--primary" href="?new=1#new">
             New project
@@ -66,7 +75,7 @@ const late = (end: string, state: string) =>
             <details
               class="engr-panel"
               id="new"
-              open={!!err || Astro.url.searchParams.has('new') || !list.length}
+              open={(!!err && err !== 'sampleTeam') || Astro.url.searchParams.has('new')}
             >
               <summary>Project details</summary>
               {!sites.length || !people.length ? (
@@ -77,6 +86,40 @@ const late = (end: string, state: string) =>
                 </Form>
               )}
             </details>
+          )}
+          {sample ? (
+            <div class="engr-panel pr-row">
+              <a class="engr-record-link" href={'/projects/' + sample.id}>
+                Sample · {sample.name}
+              </a>
+              <small>{sample.station} · Excluded from live totals</small>
+            </div>
+          ) : (
+            r.manage &&
+            sites.length > 0 && (
+              <details class="engr-panel" id="sample" open={err === 'sampleTeam'}>
+                <summary>Try a sample project</summary>
+                <Form action="sample">
+                  <p>
+                    <strong>{sampleTitle}</strong> · 6 tasks · 21 days
+                  </p>
+                  <p>
+                    Randomly assign current employees. No alerts or live work orders. One sample per
+                    organisation.
+                  </p>
+                  <label>
+                    Location
+                    <select name="station" class="engr-select" required>
+                      <option value="">Choose location</option>
+                      {sites.map((s) => (
+                        <option value={s.id}>{s.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <button class="engr-btn engr-btn--secondary">Create sample project</button>
+                </Form>
+              </details>
+            )
           )}
           {list.length ? (
             <>
@@ -119,6 +162,16 @@ const late = (end: string, state: string) =>
                           <a class="engr-record-link" href={'/projects/' + p.id}>
                             {p.project_no} · {p.name}
                           </a>
+                          {r.manage && ['Active', 'On hold'].includes(p.state) && (
+                            <a
+                              class="pr-edit"
+                              title="Edit project"
+                              aria-label={'Edit ' + p.name}
+                              href={'/projects/' + p.id + '?tab=team&edit=1#settings'}
+                            >
+                              <Icon name="pencil" />
+                            </a>
+                          )}
                         </td>
                         <td>{p.station}</td>
                         <td>{p.delivery}</td>
@@ -134,7 +187,7 @@ const late = (end: string, state: string) =>
               </div>
             </>
           ) : (
-            <p class="engr-empty">No projects assigned yet.</p>
+            <p class="engr-empty">No live projects assigned yet.</p>
           )}
         </>
       )

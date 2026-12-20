@@ -56,7 +56,7 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
       '&tab=' +
       (['create', 'settings', 'addMember', 'removeMember'].includes(action)
         ? 'team'
-        : ['approveCost', 'rejectCost'].includes(action)
+        : ['approveCost', 'rejectCost', 'editCost'].includes(action) && !input.task
           ? 'costs'
           : ['close', 'pause', 'resume', 'submit', 'site', 'return', 'cancelProject'].includes(
                 action,
@@ -68,6 +68,7 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
   if (
     [
       'create',
+      'sample',
       'settings',
       'addMember',
       'removeMember',

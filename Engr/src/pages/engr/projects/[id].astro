@@ -12,6 +12,7 @@ import { getEngrEnv } from '@engr/env';
 import { JOB_CARD_TYPES } from '@engr/repos/attachments';
 import {
   choices,
+  stations,
   projects,
   tasks,
   members,
@@ -20,6 +21,8 @@ import {
   events,
   documents,
 } from '@engr/projects/read';
+import { sampleNumber } from '@engr/projects/sample';
+import { pendingCosts } from '@engr/projects/ledger';
 import { ledger } from '@engr/projects/ledger';
 import { errors } from '@engr/projects/write';
 import { historyTime } from '@engr/workHistory';
@@ -53,6 +56,11 @@ const progress = live.length
   : 0;
 const today = eatDateString(new Date());
 const team = r.plan ? await members(db, p) : [];
+const sites = tab === 'team' && r.manage ? await stations(db, p.org_id) : [];
+const pending =
+  tab === 'tasks' && r.active && (r.plan || r.field || r.engineer)
+    ? await pendingCosts(db, p, a.userId)
+    : [];
 const people = tab === 'team' && r.manage ? await employees(db, p.org_id) : [];
 const eligible = people.filter(
   (u, i) =>
@@ -60,7 +68,10 @@ const eligible = people.filter(
     people.findIndex((v) => v.id === u.id && v.code !== 'INTERNAL_TECHNICIAN') === i,
 );
 const options: Awaited<ReturnType<typeof choices>> =
-  tab === 'tasks' && r.active && (r.plan || all.some((t) => t.owner_id === a.userId))
+  tab === 'tasks' &&
+  p.project_no !== sampleNumber &&
+  r.active &&
+  (r.plan || all.some((t) => t.owner_id === a.userId))
     ? await choices(db, p)
     : [[], [], [], []];
 const costs = (tab === 'costs' || tab === 'handover') && r.financial ? await ledger(db, p) : null;
@@ -98,7 +109,19 @@ const handoff = history.find((h) =>
         </p>
       </div>
       <div class="engr-actionbar">
-        <a class="engr-btn engr-btn--secondary" href="/projects">Projects</a>{
+        <a class="engr-btn engr-btn--secondary" href="/projects">Projects</a>
+        {
+          r.manage && (r.active || p.state === 'On hold') && (
+            <a
+              href={url + '?tab=team&edit=1#settings'}
+              class="engr-btn engr-btn--secondary engr-icon-btn"
+              title="Edit project"
+              aria-label="Edit project"
+            >
+              <Icon name="pencil" />
+            </a>
+          )
+        }{
           r.plan && r.active && (
             <a class="engr-btn engr-btn--primary" href={url + '?tab=tasks&add=1#add'}>
               Add task
@@ -107,6 +130,13 @@ const handoff = history.find((h) =>
         }
       </div>
     </div>
+    {
+      p.project_no === sampleNumber && (
+        <p class="engr-notice">
+          Sample project · Tasks and costs are for practice. No alerts or live work orders.
+        </p>
+      )
+    }
     {
       err && (
         <p class="engr-error" role="alert">
@@ -263,11 +293,15 @@ const handoff = history.find((h) =>
                   . Select contractors per task.
                 </p>
               </section>
-              <details class="engr-panel">
-                <summary>Change PM, dates or budget</summary>
+              <details class="engr-panel" id="settings" open={query.has('edit') || !!err}>
+                <summary>
+                  <Icon name="pencil" size={16} /> Edit project
+                </summary>
                 <Form project={p} action="settings">
                   <Fields
                     project={p}
+                    sites={sites}
+                    lockSite={all.some((t) => t.order_id || t.request_id || t.asset_id)}
                     people={eligible.filter((u) => !team.some((m) => m.id === u.id))}
                     currency={p.currency}
                   />
@@ -281,7 +315,14 @@ const handoff = history.find((h) =>
     {
       tab === 'tasks' && (
         <>
-          <Tasks project={p} team={team} tasks={all} options={options} files={files} />
+          <Tasks
+            pending={pending}
+            project={p}
+            team={team}
+            tasks={all}
+            options={options}
+            files={files}
+          />
           {!r.external &&
             !r.viewer &&
             history

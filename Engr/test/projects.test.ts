@@ -11,6 +11,7 @@ import {
   tasks,
   choices,
   relatedTasks,
+  projectWorkIds,
   canReadFile,
   permissions,
   events,
@@ -213,6 +214,13 @@ test('Turso Web 013 fails on missing prerequisites, preserves earlier history an
     readFileSync(new URL('../db/turso-web/' + name + '.sql', import.meta.url), 'utf8');
   const check = read('16_check_projects');
   const install = read('17_apply_projects');
+  assert.doesNotMatch(install, /\b(?:BEGIN|COMMIT|END|ROLLBACK)\b/i);
+  const statements = install
+    .replace(/^--.*$/gm, '')
+    .split(';')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const apply = () => db.batch(statements, 'write');
   const result = async () => (await db.execute(check)).rows[0].result;
   await runMigrations(db);
   assert.equal(await result(), 'INSTALLED');
@@ -223,14 +231,17 @@ test('Turso Web 013 fails on missing prerequisites, preserves earlier history an
   assert.equal(await result(), 'READY');
   await db.execute('ALTER TABLE attachments RENAME COLUMN file_content TO missing_blob');
   assert.match(String(await result()), /^STOP/);
-  await assert.rejects(db.executeMultiple(install));
+  await assert.rejects(apply());
   assert.equal(
     (await db.execute("SELECT id FROM schema_migrations WHERE id='013'")).rows.length,
     0,
   );
   await db.execute('ALTER TABLE attachments RENAME COLUMN missing_blob TO file_content');
-  await db.executeMultiple(install);
-  await db.executeMultiple(install);
+  // A later error must also undo the new migration record and all DDL.
+  await assert.rejects(db.batch([...statements, 'SELECT * FROM missing_after_install'], 'write'));
+  assert.equal(await result(), 'READY');
+  await apply();
+  await apply();
   assert.equal(await result(), 'INSTALLED');
   assert.equal(
     (await db.execute("SELECT id FROM schema_migrations WHERE id='008'")).rows.length,
@@ -266,6 +277,11 @@ test('Internal-only delivery, location and asset scope, approval separation and 
   await assert.rejects(change('manager', 'task', second), { code: 'invalid' });
   await change('manager', 'task', { ...first, asset: 'a', request: 'req' });
   const task = (await relatedTasks(db, a.engineer, 'request', 'req'))[0].id;
+  assert.deepEqual(
+    [...(await projectWorkIds(db, 'o', 'request', [{ id: 'req' }, { id: 'unlinked' }]))],
+    ['req'],
+  );
+  assert.equal((await projectWorkIds(db, 'x', 'request', [{ id: 'req' }])).size, 0);
   await assert.rejects(change('manager', 'removeMember', { member: 'field', note: 'left' }), {
     code: 'assigned',
   });
@@ -307,6 +323,7 @@ test('Contractor delivery respects release, qualification, replacement and uniqu
   await assert.rejects(change('pm', 'link', link), { code: 'order' });
   await db.execute('UPDATE contractors SET is_prequalified=1');
   await change('pm', 'link', link);
+  assert.deepEqual([...(await projectWorkIds(db, 'o', 'order', [{ id: 'w' }]))], ['w']);
   await assert.rejects(change('pm', 'link', { ...link, task: two.id }), { code: 'duplicate' });
   await db.executeMultiple(`UPDATE work_orders SET status='CONTRACTOR_REJECTED';
  INSERT INTO work_orders(id,org_id,wo_no,station_id,contractor_id,created_by,status) VALUES ('w2','o','WO-2026-0022','s','v','manager','CONTRACTOR_NOTIFIED');`);
@@ -323,4 +340,147 @@ test('Contractor delivery respects release, qualification, replacement and uniqu
     ).length,
     2,
   );
+});
+
+test('One practice project per organisation assigns eligible staff without alerts or operational links', async (ctx) => {
+  const { db, close } = database();
+  ctx.after(close);
+  const a = await fixture(db);
+  const sample = { action: 'sample', station: 's' };
+  await assert.rejects(changeProject(db, a.engineer, sample), { code: 'denied' });
+  await assert.rejects(changeProject(db, { ...a.manager, orgId: 'x' }, sample), { code: 'site' });
+  await db.execute(
+    "UPDATE users SET deleted_at='2025-01-01' WHERE id IN ('other','owner','manager','field')",
+  );
+  await assert.rejects(changeProject(db, a.owner, sample), { code: 'sampleTeam' });
+  assert.equal((await projects(db, a.manager)).length, 0);
+  await db.execute("UPDATE users SET deleted_at=NULL WHERE id IN ('manager','field')");
+  const project = await changeProject(db, a.manager, sample);
+  assert.equal(await changeProject(db, a.manager, sample), project);
+  const read = async () => (await projects(db, a.manager, project))[0];
+  const p = await read();
+  assert.equal(p.project_no, 'DEMO-001');
+  const items = await tasks(db, a.manager, project);
+  assert.equal(items.length, 6);
+  assert.deepEqual(
+    items.map((t) => t.blocked),
+    [0, 0, 0, 1, 1, 1],
+  );
+  for (const t of items) {
+    assert.equal(new Set([p.manager_id, t.owner_id, t.worker_id]).size, 3);
+    assert.ok(['manager', 'engineer', 'pm'].includes(t.owner_id));
+    assert.equal(t.worker_id, 'field');
+    assert.equal(t.order_id, null);
+  }
+  assert.equal((await projects(db, a.vendor)).length, 0);
+  const change = async (who: string, action: string, fields: Record<string, string>) =>
+    changeProject(db, a[who], {
+      action,
+      project,
+      version: String((await read()).version),
+      ...fields,
+    });
+  const task = items[0].id;
+  await assert.rejects(
+    change('manager', 'task', { ...first, owner: items[0].owner_id, request: 'real' }),
+    { code: 'sampleScope' },
+  );
+  await assert.rejects(change('manager', 'link', { task, order: 'w' }), { code: 'sampleScope' });
+  await change('field', 'cost', { task, name: 'Training', amount: '10' });
+  await change('field', 'update', { task, note: 'Site checked', progress: '40' });
+  for (const who of Object.values(a)) assert.deepEqual(await projectActions(db, who), []);
+  assert.equal(
+    (await db.execute("SELECT id FROM notifications WHERE entity_type='project'")).rows.length,
+    0,
+  );
+  assert.equal((await db.execute('SELECT id FROM work_orders')).rows.length, 1);
+  assert.equal((await db.execute('SELECT id FROM users')).rows.length, Object.keys(a).length);
+  assert.equal((await db.execute('PRAGMA foreign_key_check')).rows.length, 0);
+});
+
+test('Editable project scope, schedule and pending costs stay permission and version checked', async (ctx) => {
+  const { db, close } = database();
+  ctx.after(close);
+  const a = await fixture(db);
+  const project = await changeProject(db, a.manager, create);
+  const read = async () => (await projects(db, a.manager, project))[0];
+  const change = async (who: string, action: string, fields: Record<string, string>) =>
+    changeProject(db, a[who], {
+      ...fields,
+      action,
+      project,
+      version: String((await read()).version),
+    });
+  await db.execute("INSERT INTO stations(id,org_id,name,code) VALUES ('n','o','North','N')");
+  const details = {
+    ...create,
+    name: 'Refurbishment',
+    budget: '32000',
+    delivery: 'Internal',
+    station: 'n',
+    note: 'Rescheduled',
+  };
+  await assert.rejects(change('pm', 'settings', details), { code: 'denied' });
+  await change('manager', 'settings', details);
+  assert.equal((await read()).station_id, 'n');
+  assert.equal((await read()).budget_minor, 3200000);
+  await change('manager', 'addMember', { member: 'engineer', duty: 'Engineer' });
+  await change('manager', 'addMember', { member: 'field', duty: 'Internal technician' });
+  await db.execute(
+    "INSERT INTO assets(id,org_id,station_id,tag,name) VALUES('n','o','n','NA','Pump')",
+  );
+  await change('pm', 'task', { ...first, asset: 'n' });
+  await assert.rejects(change('manager', 'settings', { ...details, station: 's' }), {
+    code: 'scope',
+  });
+  await assert.rejects(change('manager', 'settings', { ...details, delivery: 'Contractor' }), {
+    code: 'scope',
+  });
+  const task = (await tasks(db, a.field, project))[0].id;
+  const edit = { ...first, asset: 'n', task, name: 'New scope', note: 'Revised' };
+  await assert.rejects(change('field', 'editTask', edit), { code: 'denied' });
+  await change('pm', 'editTask', edit);
+  assert.equal((await tasks(db, a.field, project))[0].title, edit.name);
+  await change('field', 'cost', { task, name: 'Parts', amount: '120' });
+  const cost = (await ledger(db, await read())).internal[0].id;
+  const correction = {
+    cost,
+    name: 'Parts and delivery',
+    amount: '125.79',
+    note: 'Include delivery',
+  };
+  await assert.rejects(change('manager', 'editCost', correction), { code: 'denied' });
+  await change('field', 'editCost', correction);
+  assert.equal((await ledger(db, await read())).pending, 12579);
+  await change('manager', 'approveCost', { cost });
+  await assert.rejects(change('field', 'editCost', correction), { code: 'denied' });
+  assert.equal((await ledger(db, await read())).approved, 12579);
+  assert.ok((await events(db, await read())).some((e) => e.event === 'Cost revised'));
+});
+
+test('Sample assignments also work without a dedicated technician and leave live actions intact', async (ctx) => {
+  const { db, close } = database();
+  ctx.after(close);
+  const a = await fixture(db);
+  await db.execute("UPDATE users SET deleted_at='2025-01-01' WHERE id='field'");
+  const project = await changeProject(db, a.manager, create);
+  await changeProject(db, a.manager, {
+    action: 'addMember',
+    project,
+    version: '1',
+    duty: 'Engineer',
+    member: 'engineer',
+  });
+  await changeProject(db, a.pm, { action: 'task', project, version: '2', ...second });
+  const before = await projectActions(db, a.engineer);
+  assert.equal(before.length, 1);
+  const id = await changeProject(db, a.manager, { action: 'sample', station: 's' });
+  const sample = (await projects(db, a.manager, id))[0];
+  const items = await tasks(db, a.manager, id);
+  assert.equal(items.length, 6);
+  for (const item of items) {
+    assert.notEqual(item.worker_id, 'field');
+    assert.equal(new Set([sample.manager_id, item.owner_id, item.worker_id]).size, 3);
+  }
+  assert.deepEqual(await projectActions(db, a.engineer), before);
 });
