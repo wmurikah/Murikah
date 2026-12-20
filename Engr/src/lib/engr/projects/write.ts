@@ -811,7 +811,7 @@ export async function changeProject(
           entityType: 'project',
           entityId: id,
           subject: reference + ' · ' + event,
-          body: event + '. Open Capital & Special Projects to review.',
+          body: event + '. Open Capital Projects to review.',
         });
     await tx.commit();
     return id;

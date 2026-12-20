@@ -1,6 +1,6 @@
-# Engr Capital & Special Projects
+# Engr Capital Projects
 
-Open **Projects → Capital & Special Projects** at `/projects`. Each project covers one location, one delivery model (Internal, Contractor or Mixed) and one budget in the organisation's base currency. The **Schedule** shows dependencies, task progress and target dates in the EAT calendar. Overall progress is the average of non-cancelled tasks. Tasks have equal weight.
+Open **Projects → Capital Projects** at `/projects`. Each project covers one location, one delivery model (Internal, Contractor or Mixed) and one budget in the organisation's base currency. The **Schedule** shows dependencies, task progress and target dates in the EAT calendar. Overall progress is the average of non-cancelled tasks. Tasks have equal weight.
 
 ## Rollout
 
