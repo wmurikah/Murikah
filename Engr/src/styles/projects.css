@@ -220,3 +220,25 @@
     white-space: normal;
   }
 }
+.pr-edit {
+  display: inline-flex;
+  vertical-align: middle;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 0.5rem;
+  color: var(--engr-ink);
+}
+.pr-edit:hover,
+.pr-edit:focus-visible {
+  background: var(--engr-paper);
+  outline: 1px solid currentColor;
+}
+.pr details[id] {
+  scroll-margin-block-start: 5rem;
+}
+.pr summary svg {
+  display: inline-block;
+  vertical-align: middle;
+}

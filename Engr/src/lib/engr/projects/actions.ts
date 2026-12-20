@@ -9,6 +9,7 @@ import {
   type Task,
   type Project,
 } from './read.ts';
+import { sampleNumber } from './sample.ts';
 import type { SqlExecutor } from '../notify.ts';
 export function next(a: Actor, p: Project, t: Task) {
   const access = taskAccess(a, p, t);
@@ -28,7 +29,7 @@ export async function projectActions(db: SqlExecutor, a: Actor) {
       .length
   )
     return [];
-  const visible = await projects(db, a);
+  const visible = (await projects(db, a)).filter((p) => p.project_no !== sampleNumber);
   const result: {
     action: string;
     label: string;

@@ -1,11 +1,14 @@
 ---
 import { daysBetween, addDays, eatDateString } from '@engr/time';
 import type { Project, Task } from '@engr/projects/read';
+import { permissions } from '@engr/projects/read';
+import Icon from './EngrIcon.astro';
 interface Props {
   project: Project;
   tasks: Task[];
 }
 const { project: p, tasks } = Astro.props;
+const r = permissions(Astro.locals.engr!, p);
 const span = daysBetween(p.start_day, p.end_day) + 1;
 const offset = (d: string) => (daysBetween(p.start_day, d) * 100) / span;
 const today = offset(eatDateString(new Date()));
@@ -82,6 +85,16 @@ const url = '/projects/' + p.id + '?tab=tasks#t-';
                   <a class="engr-record-link" href={url + t.id}>
                     {t.task_no} · {t.title}
                   </a>
+                  {r.plan && r.active && ['Planned', 'In progress'].includes(t.state) && (
+                    <a
+                      class="pr-edit"
+                      title="Edit task"
+                      aria-label={'Edit ' + t.title}
+                      href={'/projects/' + p.id + '?tab=tasks&edit=' + t.id + '#edit-' + t.id}
+                    >
+                      <Icon name="pencil" />
+                    </a>
+                  )}
                 </td>
                 <td>{t.start_day}</td>
                 <td>{t.end_day}</td>

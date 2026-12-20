@@ -24,7 +24,8 @@ const mayMonitor =
     ['ENGINEERING_MANAGER', 'ADMIN', 'OWNER', 'FINANCIAL_CONTROLLER'].includes(role),
   );
 const operations = mayMonitor && Astro.url.searchParams.get('view') === 'operations';
-const existing = operations
+const projectOnly = Astro.url.searchParams.get('view') === 'projects';
+const existing = operations || projectOnly
   ? []
   : await getPendingActions(
       await getDb(getEngrEnv(), Astro.locals),
@@ -32,31 +33,34 @@ const existing = operations
       eatDateString(new Date()),
     );
 const payments = existing.filter((a) => a.key === 'payments').length;
-const actions = operations
+const assigned = operations
   ? []
-  : [...existing, ...(await projectActions(await getDb(getEngrEnv(), Astro.locals), actor))];
+  : await projectActions(await getDb(getEngrEnv(), Astro.locals), actor);
+const actions = projectOnly ? assigned : existing;
 ---
 
-<EngrLayout title="Needs my action">
+<EngrLayout title={projectOnly ? 'My project tasks' : 'Needs my action'}>
   <div class="engr-page-head">
     <div>
-      <h1>Needs my action</h1>
+      <h1>{projectOnly ? 'My project tasks' : 'Needs my action'}</h1>
+      {projectOnly && <a class="engr-link" href="/projects">Capital &amp; Special Projects</a>}
     </div>
   </div>
   {
-    mayMonitor && (
+    (mayMonitor || assigned.length > 0 || projectOnly) && (
       <nav aria-label="Action views" class="engr-toggle action-views">
-        <a href="/actions" aria-current={!operations ? 'page' : undefined}>
-          My tasks
+        <a href="/actions" aria-current={!operations && !projectOnly ? 'page' : undefined}>
+          Operations
         </a>
-        <a href="/actions?view=operations" aria-current={operations ? 'page' : undefined}>
+        {(assigned.length > 0 || projectOnly) && <a href="/actions?view=projects" aria-current={projectOnly ? 'page' : undefined}>Projects ({assigned.length})</a>}
+        {mayMonitor && <a href="/actions?view=operations" aria-current={operations ? 'page' : undefined}>
           Operational bottlenecks
-        </a>
+        </a>}
       </nav>
     )
   }
   {
-    !operations && orgScope && can(Astro.locals, 'payment.record') && (
+    !operations && !projectOnly && orgScope && can(Astro.locals, 'payment.record') && (
       <p>
         <a class="engr-link" href="/payments">
           Ready for payment ({payments})
@@ -107,7 +111,7 @@ const actions = operations
         ))}
       </div>
     ) : (
-      <p class="engr-empty">You have no pending actions.</p>
+      <p class="engr-empty">{projectOnly?'No project tasks need your attention.':assigned.length?'No operational tasks pending. See Projects above.':'You have no pending actions.'}</p>
     )
   }
 </EngrLayout>
@@ -135,6 +139,7 @@ const actions = operations
     .action-list .engr-card > details { grid-column: 1 / -1; }
     .action-list .engr-card > .engr-btn { grid-column: 1 / -1; text-align: center; justify-self: stretch; }
   }
+  .action-views { flex-wrap:wrap; max-width:100%; }
   .action-views a {
     min-height: 2.75rem;
   }

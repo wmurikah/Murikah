@@ -329,3 +329,30 @@ export async function relatedTasks(
     ...params,
   );
 }
+
+// Classify records already returned by the authorised operational queue. Never
+// disclose a project number or assignment through another module's list.
+export async function projectWorkIds(
+  db: SqlExecutor,
+  org: string,
+  kind: 'request' | 'order',
+  records: readonly { id: string }[],
+) {
+  const ids = new Set<string>();
+  if (
+    !records.length ||
+    !(await db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='project_tasks'"))
+      .rows.length
+  )
+    return ids;
+  const column = kind === 'request' ? 'request_id' : 'order_id';
+  const linked = await rows<{ id: string }>(
+    db,
+    `SELECT DISTINCT t.${column} id FROM project_tasks t
+ WHERE t.org_id=? AND t.${column} IN (SELECT value FROM json_each(?))`,
+    org,
+    JSON.stringify(records.map((r) => r.id)),
+  );
+  for (const row of linked) ids.add(row.id);
+  return ids;
+}

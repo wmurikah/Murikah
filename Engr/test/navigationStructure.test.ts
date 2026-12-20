@@ -6,7 +6,7 @@ import { accountInitials } from '../src/lib/engr/format.ts';
 const source = (relative: string): string =>
   readFileSync(new URL(`../${relative}`, import.meta.url), 'utf8');
 
-test('six collapsible groups contain exactly the approved 27 destinations', () => {
+test('seven collapsible groups contain exactly the approved 28 destinations', () => {
   const layout = source('src/layouts/EngrLayout.astro');
   const start = layout.indexOf('const rawGroups: NavGroup[] = [');
   const end = layout.indexOf('const groups = rawGroups.filter', start);
@@ -14,21 +14,22 @@ test('six collapsible groups contain exactly the approved 27 destinations', () =
   const menu = layout.slice(start, end);
   const groups = [...menu.matchAll(/^    label: '([^']+)',/gm)].map((x) => x[1]);
   assert.deepEqual(groups, [
-    'Overview', 'Operations', 'Procurement', 'Finance', 'Service Setup', 'Administration',
+    'Overview', 'Operations', 'Projects', 'Procurement', 'Finance', 'Service Setup', 'Administration',
   ]);
   const allLabels = [...menu.matchAll(/label: '([^']+)'/g)].map((x) => x[1]);
   const items = allLabels.filter((label) => !groups.includes(label));
   const expected = [
     'Needs my action', 'My inbox', 'Dashboard', 'Report centre',
-    'Requests', 'Work orders', 'Projects', 'Maintenance', 'Assets',
+    'Requests', 'Work orders', 'Maintenance', 'Assets',
+    'Capital & Special Projects', 'My project tasks',
     'RFQs', 'LPOs', 'Contractors', 'Rate cards',
     'Costs', 'Bills', 'Invoices', 'Payments',
     'Locations', 'Regions', 'Technicians', 'Engineers in charge', 'SLAs',
     'Affiliates', 'Users', 'Roles', 'Notification settings', 'Audit history',
   ];
-  assert.equal(items.length, 27);
+  assert.equal(items.length, 28);
   assert.deepEqual(items, expected);
-  assert.equal(new Set(items).size, 27, 'no destination may be repeated');
+  assert.equal(new Set(items).size, 28, 'no destination may be repeated');
   for (const removed of [
     'Station confirmations', 'Procurement approvals', 'Mileage approvals',
     'Cost approvals', 'Bill approvals', 'Asset transfers', 'Delivery monitor',

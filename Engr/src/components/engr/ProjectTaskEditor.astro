@@ -1,5 +1,6 @@
 ---
 import type { Project, Member, Task, choices } from '@engr/projects/read';
+import { sampleNumber } from '@engr/projects/sample';
 import Form from './ProjectForm.astro';
 interface Props {
   project: Project;
@@ -98,28 +99,33 @@ const dependencies = tasks.filter((q) => q.id !== t?.id && q.state !== 'Cancelle
             value={t?.end_day}
           />
         </label>
-        <label>
-          Asset
-          <select class="engr-select" name="asset">
-            <option value="">None</option>
-            {assets.map((m) => (
-              <option value={m.id} selected={m.id === t?.asset_id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Request
-          <select class="engr-select" name="request">
-            <option value="">None</option>
-            {requests.map((m) => (
-              <option value={m.id} selected={m.id === t?.request_id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        {p.project_no !== sampleNumber && (
+          <>
+            {' '}
+            <label>
+              Asset
+              <select class="engr-select" name="asset">
+                <option value="">None</option>
+                {assets.map((m) => (
+                  <option value={m.id} selected={m.id === t?.asset_id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Request
+              <select class="engr-select" name="request">
+                <option value="">None</option>
+                {requests.map((m) => (
+                  <option value={m.id} selected={m.id === t?.request_id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        )}
       </div>
       {dependencies.length > 0 && (
         <fieldset>

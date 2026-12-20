@@ -6,9 +6,9 @@ import { displayLocationTerminology } from '../src/lib/engr/format.ts';
 const file = (path: string) =>
   readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
-test('the three primary sidebar groups start expanded independently', () => {
+test('the four primary sidebar groups start expanded independently', () => {
   const layout = file('src/layouts/EngrLayout.astro');
-  assert.match(layout, /open=\{\['Overview', 'Operations', 'Procurement'\]\.includes\(group\.label\)\}/);
+  assert.match(layout, /open=\{\['Overview', 'Operations', 'Projects', 'Procurement'\]\.includes\(group\.label\)\}/);
   assert.doesNotMatch(layout, /name="engr-nav"/);
   assert.match(layout, /label: 'Locations', icon: 'stations'/);
   assert.match(layout, /href: '\/admin\/stations'/);

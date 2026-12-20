@@ -15,9 +15,16 @@ import {
   failedOrder,
   type Actor,
 } from './read.ts';
+import { createSample, sampleNumber } from './sample.ts';
 import { ledger } from './ledger.ts';
 
 export const errors = {
+  sampleTeam:
+    'You need two eligible engineering staff and a third engineer or internal technician. Check active accounts under Users.',
+  sampleScope:
+    'Sample projects use internal tasks only. Leave live requests, assets and orders unlinked.',
+  scope:
+    'Keep the location of linked work and choose a delivery model compatible with existing tasks.',
   denied: 'You cannot perform this action.',
   stale: 'The project changed. Review the latest version before retrying.',
   invalid: 'Check the required fields and amounts.',
@@ -71,7 +78,7 @@ export async function changeProject(
   const { orgId: org, userId: user } = a;
   const val = (k: string) => (data[k] ?? '').trim();
   const action = val('action'),
-    id = action === 'create' ? uid() : val('project'),
+    id = ['create', 'sample'].includes(action) ? uid() : val('project'),
     note = val('note'),
     start = val('start'),
     end = val('end'),
@@ -103,8 +110,27 @@ export async function changeProject(
       ),
       'member',
     );
+  let sample = false;
   try {
-    if (action === 'create') {
+    if (action === 'sample') {
+      check(rights(a).manage);
+      check(!upload && val('station'), 'site');
+      const created = await createSample(tx, org, user, id, val('station'));
+      if (created.existing) {
+        await tx.commit();
+        return created.existing;
+      }
+      if (created.error) throw new ProjectError(created.error);
+      sample = true;
+      event = 'Sample project created';
+      detail = 'Six internal tasks · ' + sampleNumber;
+      data = {
+        action,
+        station: val('station'),
+        manager: created.manager!,
+        team: created.team!.join(','),
+      };
+    } else if (action === 'create') {
       check(rights(a).manage);
       check(
         name && name.length <= 120 && ['Mixed', 'Internal', 'Contractor'].includes(val('delivery')),
@@ -155,6 +181,16 @@ export async function changeProject(
       const p = (await projects(tx, a, id))[0];
       check(p);
       reference = p.project_no;
+      sample = reference === sampleNumber;
+      if (sample)
+        check(
+          action !== 'link' &&
+            !val('asset') &&
+            !val('request') &&
+            !val('vendor') &&
+            (!val('delivery') || val('delivery') === 'Internal'),
+          'sampleScope',
+        );
       const r = permissions(a, p);
       check(!r.final && p.version === Number(val('version')), 'stale');
       const all = await tasks(tx, a, id);
@@ -200,14 +236,39 @@ export async function changeProject(
           )),
           'member',
         );
+        const station = val('station') || p.station_id;
+        const delivery = val('delivery') || p.delivery;
+        check(['Internal', 'Mixed', 'Contractor'].includes(delivery), 'invalid');
+        if (station !== p.station_id) {
+          check(!all.some((t) => t.order_id || t.request_id || t.asset_id), 'scope');
+          check(
+            await exists(
+              "SELECT 1 FROM stations WHERE org_id=? AND id=? AND status='ACTIVE' AND deleted_at IS NULL",
+              org,
+              station,
+            ),
+            'site',
+          );
+        }
+        check(
+          !all.some(
+            (t) =>
+              t.state !== 'Cancelled' &&
+              ((delivery === 'Internal' && t.contractor_id) ||
+                (delivery === 'Contractor' && t.worker_id)),
+          ),
+          'scope',
+        );
         const budget = money(val('budget'));
         await run(
-          'UPDATE projects SET name=?,manager_id=?,start_day=?,end_day=?,budget_minor=? WHERE org_id=? AND id=?',
+          'UPDATE projects SET name=?,manager_id=?,start_day=?,end_day=?,budget_minor=?,station_id=?,delivery=? WHERE org_id=? AND id=?',
           name,
           manager,
           start,
           end,
           budget,
+          station,
+          delivery,
           org,
           id,
         );
@@ -224,6 +285,10 @@ export async function changeProject(
           p.currency +
           ' ' +
           budget / 100 +
+          ' · ' +
+          delivery +
+          ' · Location ' +
+          station +
           ' · PM ' +
           manager;
         notify(manager);
@@ -350,6 +415,49 @@ export async function changeProject(
             event = 'Project closed';
           }
         }
+      } else if (action === 'editCost') {
+        check(r.active);
+        needNote();
+        const amount = money(val('amount'));
+        check(amount > 0 && name && name.length <= 120, 'invalid');
+        const cost = (
+          await run(
+            "SELECT task_id,reference,amount_minor FROM project_internal_costs WHERE org_id=? AND project_id=? AND id=? AND maker_id=? AND state='Pending'",
+            org,
+            id,
+            val('cost'),
+            user,
+          )
+        ).rows[0];
+        const task = all.find((t) => t.id === cost?.task_id);
+        check(task && taskAccess(a, p, task).log);
+        check(
+          (
+            await run(
+              "UPDATE project_internal_costs SET reference=?,amount_minor=? WHERE org_id=? AND project_id=? AND id=? AND maker_id=? AND state='Pending'",
+              name,
+              amount,
+              org,
+              id,
+              val('cost'),
+              user,
+            )
+          ).rowsAffected,
+          'stale',
+        );
+        taskId = task.id;
+        event = 'Cost revised';
+        detail =
+          String(cost.reference) +
+          ' · ' +
+          Number(cost.amount_minor) / 100 +
+          ' → ' +
+          name +
+          ' · ' +
+          amount / 100 +
+          ' · ' +
+          note;
+        await managers();
       } else if (action === 'approveCost' || action === 'rejectCost') {
         check(r.manage && r.active && a.perms.includes('cost.approve'));
         if (action === 'rejectCost') needNote();
@@ -694,16 +802,17 @@ export async function changeProject(
         attachment: upload?.name,
       }),
     );
-    for (const recipientId of recipients)
-      await enqueue(tx, org, {
-        recipientType: 'user',
-        recipientId,
-        templateKey: 'project.update',
-        entityType: 'project',
-        entityId: id,
-        subject: reference + ' · ' + event,
-        body: event + '. Open Projects to review.',
-      });
+    if (!sample)
+      for (const recipientId of recipients)
+        await enqueue(tx, org, {
+          recipientType: 'user',
+          recipientId,
+          templateKey: 'project.update',
+          entityType: 'project',
+          entityId: id,
+          subject: reference + ' · ' + event,
+          body: event + '. Open Capital & Special Projects to review.',
+        });
     await tx.commit();
     return id;
   } catch (e) {

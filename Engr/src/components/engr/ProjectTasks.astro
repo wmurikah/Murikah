@@ -6,16 +6,20 @@ import { eatDateString } from '@engr/time';
 import { workOrderPath } from '@engr/workOrderPath';
 import { workStatus } from '@engr/workOrderGuidance';
 import { JOB_CARD_TYPES } from '@engr/repos/attachments';
+import type { pendingCosts } from '@engr/projects/ledger';
+import CostEdit from './ProjectCostEdit.astro';
+import Icon from './EngrIcon.astro';
 import Form from './ProjectForm.astro';
 import Editor from './ProjectTaskEditor.astro';
 interface Props {
   project: Project;
+  pending: Awaited<ReturnType<typeof pendingCosts>>;
   team: Member[];
   tasks: Task[];
   options: Awaited<ReturnType<typeof choices>>;
   files: (Option & { entity_id: string })[];
 }
-const { project: p, team, tasks, options, files } = Astro.props;
+const { project: p, team, tasks, options, files, pending } = Astro.props;
 const a = Astro.locals.engr!,
   r = permissions(a, p);
 const can = (s: string) => a.perms.includes(s);
@@ -135,8 +139,10 @@ const brief = r.external || r.viewer || (!r.engineer && !r.field && !r.manage &&
             </a>
           ))}
         {r.plan && r.active && !closed && ['Planned', 'In progress'].includes(t.state) && (
-          <details>
-            <summary>Edit schedule or assignment</summary>
+          <details id={'edit-' + t.id} open={Astro.url.searchParams.get('edit') === t.id}>
+            <summary>
+              <Icon name="pencil" size={16} /> Edit task
+            </summary>
             <Editor project={p} task={t} tasks={tasks} team={team} options={options} />
           </details>
         )}
@@ -256,6 +262,10 @@ const brief = r.external || r.viewer || (!r.engineer && !r.field && !r.manage &&
             </div>
           </Form>
         )}
+        {x.log &&
+          pending
+            .filter((c) => c.task_id === t.id)
+            .map((c) => <CostEdit project={p} cost={c} fromTask />)}
         {x.log && (
           <details>
             <summary>Record internal cost</summary>

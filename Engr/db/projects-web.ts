@@ -19,13 +19,12 @@ const check = `WITH checks AS (
  (SELECT count(*) FROM roles WHERE code='INTERNAL_TECHNICIAN') AS technician_roles,
  (SELECT checksum FROM schema_migrations WHERE id='013') AS recorded
 ), readiness AS (
- SELECT CASE
- WHEN prerequisites_ok=0 THEN 'STOP - check schema through 012'
- WHEN recorded IS NULL AND project_objects=0 AND technician_roles=0 THEN 'READY'
- WHEN recorded='${projects.checksum}' AND project_objects=${objects.length} AND technician_roles=1
+ SELECT iif(prerequisites_ok=0, 'STOP - check schema through 012',
+ iif(recorded IS NULL AND project_objects=0 AND technician_roles=0, 'READY',
+ iif( recorded='${projects.checksum}' AND project_objects=${objects.length} AND technician_roles=1
  AND EXISTS(SELECT 1 FROM roles WHERE code='INTERNAL_TECHNICIAN' AND org_id IS NULL AND is_system=1)
- THEN 'INSTALLED'
- ELSE 'STOP - review schema, role or migration conflict' END AS result, project_objects, technician_roles
+, 'INSTALLED',
+ 'STOP - review schema, role or migration conflict'))) AS result, project_objects, technician_roles
  FROM checks
 )`;
 const preflight = `-- Engr 013. Read only. Check the result before using the installation script.
@@ -34,14 +33,12 @@ SELECT *, EXISTS(SELECT 1 FROM schema_migrations WHERE id='008') AS history_008,
  EXISTS(SELECT 1 FROM schema_migrations WHERE id='012') AS history_012 FROM readiness;
 `;
 const apply = `-- Engr 013. Back up first. Run only if preflight returns READY.
--- Run as one transaction. Stop on any error. The NOT NULL guard rejects conflicts.
-BEGIN IMMEDIATE;
+-- Drizzle Studio wraps the entire selection in one batch. Keep its default settings.
 ${check}
-INSERT OR ROLLBACK INTO schema_migrations(id,description,checksum)
-SELECT '013',CASE WHEN result='READY' THEN '${projects.description}' ELSE NULL END,'${projects.checksum}'
+INSERT INTO schema_migrations(id,description,checksum)
+SELECT '013',iif(result='READY','${projects.description}',NULL),'${projects.checksum}'
 FROM readiness WHERE result<>'INSTALLED';
 ${sql}
-COMMIT;
 ${preflight}`;
 writeFileSync(new URL('./turso-web/16_check_projects.sql', import.meta.url), preflight);
 writeFileSync(new URL('./turso-web/17_apply_projects.sql', import.meta.url), apply);

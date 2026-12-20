@@ -1,7 +1,8 @@
 ---
 import { formatMoneyMinor } from '@engr/format';
 import type { Project, Task } from '@engr/projects/read';
-import { permissions } from '@engr/projects/read';
+import CostEdit from './ProjectCostEdit.astro';
+import { permissions, taskAccess } from '@engr/projects/read';
 import type { ledger } from '@engr/projects/ledger';
 import { label } from '@engr/workflow/presentation';
 import Form from './ProjectForm.astro';
@@ -59,6 +60,11 @@ const title = (id: string) => tasks.find((t) => t.id === id)?.title;
       <p>
         {title(i.task_id)} · {i.name}
       </p>
+      {i.maker_id === a.userId &&
+        i.state === 'Pending' &&
+        tasks.some((t) => t.id === i.task_id && taskAccess(a, p, t).log) && (
+          <CostEdit project={p} cost={i} />
+        )}
       {r.active &&
         r.manage &&
         a.perms.includes('cost.approve') &&
