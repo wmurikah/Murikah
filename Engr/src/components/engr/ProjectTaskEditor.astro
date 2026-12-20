@@ -1,0 +1,149 @@
+---
+import type { Project, Member, Task, choices } from '@engr/projects/read';
+import Form from './ProjectForm.astro';
+interface Props {
+  project: Project;
+  task?: Task;
+  team: Member[];
+  tasks: Task[];
+  options: Awaited<ReturnType<typeof choices>>;
+}
+const {
+  project: p,
+  task: t,
+  team,
+  tasks,
+  options: [assets, requests, contractors],
+} = Astro.props;
+const staff = team.filter((m) => m.active);
+const engineers = staff.filter((m) => m.duty === 'Engineer');
+const dependencies = tasks.filter((q) => q.id !== t?.id && q.state !== 'Cancelled');
+---
+
+{
+  !engineers.length ? (
+    <p class="engr-notice">Ask the engineering manager to add a project engineer under Team.</p>
+  ) : (
+    <Form project={p} task={t?.id} action={t ? 'editTask' : 'task'}>
+      <label>
+        Task name
+        <input name="name" maxlength="120" class="engr-input" required value={t?.title} />
+      </label>
+      <div class="pr-pair">
+        <label>
+          Responsible engineer
+          <select name="owner" class="engr-select" required>
+            <option value="">Choose engineer</option>
+            {engineers.map((m) => (
+              <option value={m.id} selected={m.id === t?.owner_id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {p.delivery !== 'Contractor' && !t?.contractor_id && (
+          <label>
+            Internal worker
+            <select name="worker" class="engr-select">
+              <option value="">Choose employee</option>
+              {staff.map((m) => (
+                <option value={m.id} selected={m.id === t?.worker_id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {p.delivery !== 'Internal' && !t?.worker_id && (
+          <label>
+            Contractor
+            <select name="vendor" class="engr-select">
+              <option value="">Choose contractor</option>
+              {contractors.map((m) => (
+                <option value={m.id} selected={m.id === t?.contractor_id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+      {!t && p.delivery === 'Mixed' && (
+        <small>
+          Choose one delivery option. The worker and reviewing engineer must be different people.
+        </small>
+      )}
+      <div class="pr-pair">
+        <label>
+          Start
+          <input
+            name="start"
+            class="engr-input"
+            type="date"
+            min={p.start_day}
+            max={p.end_day}
+            required
+            value={t?.start_day}
+          />
+        </label>
+        <label>
+          Due
+          <input
+            name="end"
+            class="engr-input"
+            type="date"
+            min={p.start_day}
+            max={p.end_day}
+            required
+            value={t?.end_day}
+          />
+        </label>
+        <label>
+          Asset
+          <select class="engr-select" name="asset">
+            <option value="">None</option>
+            {assets.map((m) => (
+              <option value={m.id} selected={m.id === t?.asset_id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Request
+          <select class="engr-select" name="request">
+            <option value="">None</option>
+            {requests.map((m) => (
+              <option value={m.id} selected={m.id === t?.request_id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {dependencies.length > 0 && (
+        <fieldset>
+          <legend>Starts after</legend>
+          {dependencies.map((q) => (
+            <label class="pr-check">
+              <input
+                type="checkbox"
+                name="after"
+                value={q.id}
+                checked={t?.predecessors?.split(', ').includes(String(q.task_no))}
+              />
+              {q.task_no} · {q.title} · {q.end_day}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {t && (
+        <label>
+          Reason for change
+          <input class="engr-input" name="note" maxlength="2000" required />
+        </label>
+      )}
+      <button class="engr-btn engr-btn--primary">{t ? 'Save changes' : 'Add to schedule'}</button>
+    </Form>
+  )
+}

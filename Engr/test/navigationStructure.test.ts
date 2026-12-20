@@ -6,7 +6,7 @@ import { accountInitials } from '../src/lib/engr/format.ts';
 const source = (relative: string): string =>
   readFileSync(new URL(`../${relative}`, import.meta.url), 'utf8');
 
-test('six collapsible groups contain exactly the approved 26 destinations', () => {
+test('six collapsible groups contain exactly the approved 27 destinations', () => {
   const layout = source('src/layouts/EngrLayout.astro');
   const start = layout.indexOf('const rawGroups: NavGroup[] = [');
   const end = layout.indexOf('const groups = rawGroups.filter', start);
@@ -20,15 +20,15 @@ test('six collapsible groups contain exactly the approved 26 destinations', () =
   const items = allLabels.filter((label) => !groups.includes(label));
   const expected = [
     'Needs my action', 'My inbox', 'Dashboard', 'Report centre',
-    'Requests', 'Work orders', 'Maintenance', 'Assets',
+    'Requests', 'Work orders', 'Projects', 'Maintenance', 'Assets',
     'RFQs', 'LPOs', 'Contractors', 'Rate cards',
     'Costs', 'Bills', 'Invoices', 'Payments',
     'Locations', 'Regions', 'Technicians', 'Engineers in charge', 'SLAs',
     'Affiliates', 'Users', 'Roles', 'Notification settings', 'Audit history',
   ];
-  assert.equal(items.length, 26);
+  assert.equal(items.length, 27);
   assert.deepEqual(items, expected);
-  assert.equal(new Set(items).size, 26, 'no destination may be repeated');
+  assert.equal(new Set(items).size, 27, 'no destination may be repeated');
   for (const removed of [
     'Station confirmations', 'Procurement approvals', 'Mileage approvals',
     'Cost approvals', 'Bill approvals', 'Asset transfers', 'Delivery monitor',

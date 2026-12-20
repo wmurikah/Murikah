@@ -1,4 +1,5 @@
 ---
+import ProjectLinks from '@/components/engr/ProjectLinks.astro';
 /**
  * Shared work-order detail: header, meta, status timeline, and the action panels
  * that are valid for the current status and this viewer. The `actions` list comes
@@ -110,6 +111,7 @@ const errorMessage =
   )
 }
 {wo.breakdown && <p>{wo.breakdown}</p>}
+<ProjectLinks kind="order" id={wo.id} />
 <TaskSummary kind="work_order" id={wo.id} inlineAction={inlineAction} />
 
 {

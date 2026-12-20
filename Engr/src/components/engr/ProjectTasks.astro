@@ -1,0 +1,299 @@
+---
+import type { Project, Member, Task, choices, Option } from '@engr/projects/read';
+import { permissions, taskAccess, failedOrder } from '@engr/projects/read';
+import { next } from '@engr/projects/actions';
+import { eatDateString } from '@engr/time';
+import { workOrderPath } from '@engr/workOrderPath';
+import { workStatus } from '@engr/workOrderGuidance';
+import { JOB_CARD_TYPES } from '@engr/repos/attachments';
+import Form from './ProjectForm.astro';
+import Editor from './ProjectTaskEditor.astro';
+interface Props {
+  project: Project;
+  team: Member[];
+  tasks: Task[];
+  options: Awaited<ReturnType<typeof choices>>;
+  files: (Option & { entity_id: string })[];
+}
+const { project: p, team, tasks, options, files } = Astro.props;
+const a = Astro.locals.engr!,
+  r = permissions(a, p);
+const can = (s: string) => a.perms.includes(s);
+const today = eatDateString(new Date());
+const brief = r.external || r.viewer || (!r.engineer && !r.field && !r.manage && !r.site);
+---
+
+{
+  r.active && r.plan && (
+    <details class="engr-panel" id="add" open={!tasks.length || Astro.url.searchParams.has('add')}>
+      <summary>Add task</summary>
+      <Editor project={p} team={team} tasks={tasks} options={options} />
+    </details>
+  )
+}
+{tasks.length === 0 && <p class="engr-empty">No tasks yet.</p>}
+{
+  tasks.map((t) => {
+    const x = taskAccess(a, p, t),
+      action = next(a, p, t);
+    const selected = options[3].filter(
+      (o) =>
+        o.contractor_id === t.contractor_id &&
+        (!t.request_id || o.request_id === t.request_id) &&
+        (!t.asset_id || o.asset_id === t.asset_id),
+    );
+    const proof = files.filter((f) => f.entity_id === t.id);
+    const lead =
+      t.state === 'PM review'
+        ? p.manager
+        : t.state === 'Engineer review' || (t.order_state === 'CLOSED' && t.state !== 'Complete')
+          ? t.owner
+          : t.worker || t.tech || t.contractor;
+    const closed = ['Cancelled', 'Complete'].includes(t.state);
+    const canRead =
+      !brief && (r.plan || r.site || t.owner_id === a.userId || t.worker_id === a.userId);
+    return (
+      <section class="engr-panel pr-task pr-stack" id={'t-' + t.id}>
+        <div class="pr-row">
+          <>
+            <h2>
+              {t.task_no} · {t.title}
+            </h2>
+            <span class="pr-tag">
+              {t.state} · {t.progress}%
+            </span>
+          </>
+        </div>
+        <div class="pr-row">
+          <span>
+            {t.start_day} –{' '}
+            <strong class:list={[{ 'engr-late': !closed && t.end_day < today }]}>
+              {t.end_day}
+            </strong>
+          </span>
+          <span>
+            {t.worker || t.contractor} {t.tech && ' · ' + t.tech}
+          </span>
+          {t.asset &&
+            t.asset_id &&
+            (can('assets.manage') && !r.external ? (
+              <a class="engr-link" href={'/admin/assets/' + t.asset_id}>
+                {t.asset}
+              </a>
+            ) : (
+              <span>{t.asset}</span>
+            ))}
+          {!r.external && <span>Engineer · {t.owner}</span>}
+          {!r.external && t.predecessors && <span>After {t.predecessors}</span>}
+        </div>
+        {!closed && (
+          <p>
+            {!r.active
+              ? p.state
+              : t.blocked
+                ? 'Waiting for earlier tasks'
+                : action ||
+                  (!t.worker_id && !t.order_id
+                    ? 'Link a work order'
+                    : t.order_state && t.order_state !== 'CLOSED'
+                      ? workStatus(t.order_state)
+                      : 'Awaiting review')}{' '}
+            · {lead}
+          </p>
+        )}
+        <div class="engr-actionbar">
+          {t.request_id && can('requests.view') && !r.external && (
+            <a class="engr-link" href={'/requests/' + t.request_id}>
+              {t.request_no}
+            </a>
+          )}
+          {t.order_id && can('workorder.view') && (
+            <a class="engr-btn engr-btn--secondary" href={workOrderPath(t.order_id, r.scope)}>
+              {t.wo_no} · {workStatus(t.order_state ?? 'Unavailable')}
+            </a>
+          )}
+          {t.rfq_id && can('rfq.view') && !r.external && (
+            <a class="engr-link" href={'/rfqs/' + t.rfq_id}>
+              RFQ
+            </a>
+          )}
+          {t.lpo_id && can('lpo.view') && !r.external && (
+            <a class="engr-link" href={'/lpos/' + t.lpo_id}>
+              LPO
+            </a>
+          )}
+        </div>
+        {canRead && t.summary && (
+          <p>
+            {t.summary} {t.minutes > 0 && ' · ' + t.minutes + ' minutes'}
+          </p>
+        )}
+        {canRead &&
+          proof.map((f) => (
+            <a class="engr-link" href={'/api/attachments/' + f.id}>
+              {f.name}
+            </a>
+          ))}
+        {r.plan && r.active && !closed && ['Planned', 'In progress'].includes(t.state) && (
+          <details>
+            <summary>Edit schedule or assignment</summary>
+            <Editor project={p} task={t} tasks={tasks} team={team} options={options} />
+          </details>
+        )}
+        {x.link && (
+          <>
+            {failedOrder(t) && (
+              <p class="engr-notice">
+                Link a replacement order. The previous decision stays in work history.
+              </p>
+            )}
+            {selected.length ? (
+              <Form project={p} task={t.id} action="link">
+                <label>
+                  Matching order
+                  <select class="engr-select" required name="order">
+                    <option value="">Choose order</option>
+                    {selected.map((o) => (
+                      <option value={o.id}>{o.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <button class="engr-btn engr-btn--primary">Link work order</button>
+              </Form>
+            ) : (
+              <p>
+                No matching order.{' '}
+                {t.request_id ? (
+                  <a class="engr-link" href={'/requests/' + t.request_id}>
+                    Open request
+                  </a>
+                ) : (
+                  <a class="engr-link" href="/requests/new">
+                    Raise a request
+                  </a>
+                )}{' '}
+                for {t.contractor} at {p.station}.
+              </p>
+            )}
+          </>
+        )}
+        {(x.submit || (x.edit && !t.blocked)) && (
+          <details open={x.submit}>
+            <summary>Update work</summary>
+            <Form project={p} task={t.id} file>
+              <label>
+                Work summary or blocker
+                <textarea name="note" required maxlength="2000" class="engr-input" rows="3">
+                  {t.summary}
+                </textarea>
+              </label>
+              <div class="pr-pair">
+                <label>
+                  Progress (%)
+                  <input
+                    class="engr-input"
+                    type="number"
+                    name="progress"
+                    min="0"
+                    max="99"
+                    value={t.progress}
+                  />
+                </label>
+                {x.submit && (
+                  <label>
+                    Total minutes worked
+                    <input
+                      class="engr-input"
+                      type="number"
+                      min="0"
+                      max="1000000"
+                      name="minutes"
+                      value={t.minutes}
+                    />
+                  </label>
+                )}
+              </div>
+              <label>
+                Evidence (optional · 2 MB)
+                <input class="pr-file" type="file" name="file" accept={JOB_CARD_TYPES} />
+              </label>
+              <div class="engr-actionbar">
+                <button name="action" value="update" class="engr-btn engr-btn--secondary">
+                  Save progress
+                </button>
+                {x.submit && (
+                  <button name="action" value="finish" class="engr-btn engr-btn--primary">
+                    Send to engineer
+                  </button>
+                )}
+              </div>
+            </Form>
+          </details>
+        )}
+        {(x.inspect || x.sign) && (
+          <Form project={p} task={t.id} file={x.inspect}>
+            <label>
+              Review note
+              <textarea class="engr-input" name="note" rows="2" required maxlength="2000" />
+            </label>
+            {x.inspect && (
+              <label>
+                Evidence (optional · 2 MB)
+                <input class="pr-file" type="file" name="file" accept={JOB_CARD_TYPES} />
+              </label>
+            )}
+            <div class="engr-actionbar">
+              <button
+                class="engr-btn engr-btn--primary"
+                name="action"
+                value={x.inspect ? 'inspect' : 'accept'}
+              >
+                {x.inspect ? 'Send to PM' : 'Accept milestone'}
+              </button>
+              <button class="engr-btn engr-btn--secondary" name="action" value="rework">
+                Return for revision
+              </button>
+            </div>
+          </Form>
+        )}
+        {x.log && (
+          <details>
+            <summary>Record internal cost</summary>
+            <Form project={p} task={t.id} action="cost">
+              <div class="pr-pair">
+                <label>
+                  Reference and description
+                  <input required class="engr-input" maxlength="120" name="name" />
+                </label>
+                <label>
+                  Amount · {p.currency}
+                  <input
+                    required
+                    class="engr-input"
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    name="amount"
+                  />
+                </label>
+              </div>
+              <button class="engr-btn engr-btn--secondary">Submit for approval</button>
+            </Form>
+          </details>
+        )}
+        {x.cancel && (
+          <details>
+            <summary>Cancel task</summary>
+            <Form project={p} task={t.id} action="cancelTask">
+              <label>
+                Reason
+                <input required class="engr-input" name="note" maxlength="2000" />
+              </label>
+              <button class="engr-btn engr-btn--danger">Cancel task</button>
+            </Form>
+          </details>
+        )}
+      </section>
+    );
+  })
+}

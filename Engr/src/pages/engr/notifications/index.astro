@@ -26,6 +26,7 @@ const rows: InAppRow[] = await listInApp(db, engr.orgId, engr.userId, -1);
 const threads = new Map<string, InAppRow[]>();
 for (const row of rows) {
   const key =
+    row.entityType === 'project' && row.entityId ? 'project:' + row.entityId :
     row.entityType === 'work_order' && row.entityId ? 'wo:' + row.entityId : 'message:' + row.id;
   const thread = threads.get(key) ?? [];
   thread.push(row);
@@ -33,6 +34,7 @@ for (const row of rows) {
 }
 const scope = actorDataScope(engr.roles);
 function destination(row:InAppRow){
+ if(row.entityType==='project'&&row.entityId)return '/projects/'+encodeURIComponent(row.entityId);
  const kind=kinds.find(k=>k===row.entityType);
  if(!kind || !row.entityId || kind==='work_order')return null;
  const id=encodeURIComponent(row.entityId);
@@ -48,7 +50,7 @@ const isUnread = (r: InAppRow): boolean => r.status === 'QUEUED' || r.status ===
   <div class="engr-page-head">
     <div>
       <h1>My inbox</h1>
-      <p class="engr-lead">Grouped by work order · Newest first</p>
+      <p class="engr-lead">Grouped by work order or project · Newest first</p>
     </div>
   </div>
 

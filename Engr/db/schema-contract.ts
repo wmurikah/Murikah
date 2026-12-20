@@ -60,9 +60,21 @@ export const DOMAIN_TABLES = [
   'supplier_invoices',
   'asset_movements',
   'asset_transfers',
+  'projects',
+  'project_members',
+  'project_tasks',
+  'project_dependencies',
+  'project_internal_costs',
+  'project_events',
 ] as const;
 
 export const REQUIRED_COLUMNS: Record<string, string[]> = {
+  projects: ['org_id', 'station_id', 'manager_id', 'version', 'state', 'budget_minor'],
+  project_tasks: ['org_id', 'project_id', 'order_id', 'worker_id', 'owner_id', 'progress'],
+  project_members: ['org_id', 'project_id', 'user_id', 'duty'],
+  project_dependencies: ['org_id', 'project_id', 'task_id', 'predecessor_id'],
+  project_internal_costs: ['org_id', 'project_id', 'task_id', 'amount_minor', 'reviewer_id'],
+  project_events: ['org_id', 'project_id', 'actor_id', 'event', 'created_at'],
   bills: ['invoice_required'],
   supplier_invoices: [
     'id',
@@ -223,6 +235,11 @@ const REQUIRED_COLUMN_SHAPES: Record<string, Record<string, ColumnShape>> = {
 };
 
 export const REQUIRED_INDEXES = [
+  'ix_projects_state',
+  'ix_project_member',
+  'ix_project_task_work',
+  'ix_project_task_request',
+  'ix_project_events',
   'ix_stations_affiliate',
   'ix_regions_affiliate',
   'ux_asset_transfers_open',

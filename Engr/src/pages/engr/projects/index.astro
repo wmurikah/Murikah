@@ -1,0 +1,143 @@
+---
+export const prerender = false;
+import EngrLayout from '@/layouts/EngrLayout.astro';
+import Form from '@/components/engr/ProjectForm.astro';
+import Fields from '@/components/engr/ProjectFields.astro';
+import { getDb } from '@engr/db';
+import { getEngrEnv } from '@engr/env';
+import { projects, rights, stations, employees, rows } from '@engr/projects/read';
+import { errors } from '@engr/projects/write';
+import { eatDateString } from '@engr/time';
+import '@/styles/projects.css';
+const a = Astro.locals.engr;
+if (!a) return Astro.redirect('/login');
+const r = rights(a);
+if (!r.allowed) return new Response(null, { status: 403 });
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+const db = await getDb(getEngrEnv(), Astro.locals);
+const ready =
+  (await db.execute("SELECT 1 FROM sqlite_schema WHERE name='projects' AND type='table'")).rows
+    .length > 0;
+const list = ready ? await projects(db, a) : [];
+const [sites, users, org] =
+  ready && r.manage
+    ? await Promise.all([
+        stations(db, a.orgId),
+        employees(db, a.orgId),
+        rows<{ currency: string }>(
+          db,
+          'SELECT base_currency currency FROM organisations WHERE id=?',
+          a.orgId,
+        ),
+      ])
+    : [[], [], []];
+const people = users.filter(
+  (u, i) =>
+    u.code !== 'INTERNAL_TECHNICIAN' &&
+    users.findIndex((x) => x.id === u.id && x.code !== 'INTERNAL_TECHNICIAN') === i,
+);
+const err = Astro.url.searchParams.get('error') ?? '';
+const late = (end: string, state: string) =>
+  end < eatDateString(new Date()) && !['Complete', 'Cancelled'].includes(state);
+---
+
+<EngrLayout title="Projects">
+  <div class="pr">
+    <div class="engr-page-head">
+      <h1>Projects</h1>{
+        r.manage && ready && (
+          <a class="engr-btn engr-btn--primary" href="?new=1#new">
+            New project
+          </a>
+        )
+      }
+    </div>
+    {
+      !ready ? (
+        <p class="engr-notice">Projects requires database migration 013.</p>
+      ) : (
+        <>
+          {err && (
+            <p role="alert" class="engr-error">
+              {Object.hasOwn(errors, err) ? errors[err as keyof typeof errors] : errors.invalid}
+            </p>
+          )}
+          {r.manage && (
+            <details
+              class="engr-panel"
+              id="new"
+              open={!!err || Astro.url.searchParams.has('new') || !list.length}
+            >
+              <summary>Project details</summary>
+              {!sites.length || !people.length ? (
+                <p>Add an active location and eligible engineer before creating a project.</p>
+              ) : (
+                <Form action="create">
+                  <Fields people={people} sites={sites} currency={org[0].currency} />
+                </Form>
+              )}
+            </details>
+          )}
+          {list.length ? (
+            <>
+              <div class="pr-stats">
+                {[
+                  ['Projects', list.length],
+                  ['Active', list.filter((p) => p.state === 'Active').length],
+                  ['Overdue', list.filter((p) => late(p.end_day, p.state)).length],
+                  [
+                    'In review',
+                    list.filter((p) => ['Handover', 'Site review'].includes(p.state)).length,
+                  ],
+                ].map(([title, count]) => (
+                  <div>
+                    <small>{title}</small>
+                    <strong>{count}</strong>
+                  </div>
+                ))}
+              </div>
+              <div class="engr-tablewrap">
+                <table class="engr-table" aria-label="Projects">
+                  <thead>
+                    <tr>
+                      {[
+                        'Project',
+                        'Location',
+                        'Delivery',
+                        'Project manager',
+                        'Target',
+                        'Status',
+                      ].map((h) => (
+                        <th scope="col">{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {list.map((p) => (
+                      <tr>
+                        <td>
+                          <a class="engr-record-link" href={'/projects/' + p.id}>
+                            {p.project_no} · {p.name}
+                          </a>
+                        </td>
+                        <td>{p.station}</td>
+                        <td>{p.delivery}</td>
+                        <td>{p.manager}</td>
+                        <td class:list={[{ 'engr-late': late(p.end_day, p.state) }]}>
+                          {p.end_day}
+                        </td>
+                        <td>{p.state}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          ) : (
+            <p class="engr-empty">No projects assigned yet.</p>
+          )}
+        </>
+      )
+    }
+  </div></EngrLayout
+>

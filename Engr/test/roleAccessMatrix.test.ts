@@ -84,6 +84,7 @@ test('the catalogue defines every supported role and no ungranted permission', a
         'ENGINEER',
         'ENGINEERING_MANAGER',
         'FINANCIAL_CONTROLLER',
+        'INTERNAL_TECHNICIAN',
         'OWNER',
         'STATION_MANAGER',
         'TECHNICIAN',

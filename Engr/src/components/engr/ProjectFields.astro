@@ -1,0 +1,91 @@
+---
+import type { Project, Option } from '@engr/projects/read';
+interface Props {
+  project?: Project;
+  people: Option[];
+  sites?: Option[];
+  currency: string;
+}
+const { project: p, people, sites, currency } = Astro.props;
+---
+
+<label
+  >Project name<input
+    class="engr-input"
+    name="name"
+    required
+    maxlength="120"
+    value={p?.name}
+  /></label
+>
+{
+  sites && (
+    <div class="pr-pair">
+      <label>
+        Location
+        <select class="engr-select" name="station" required>
+          <option value="">Choose location</option>
+          {sites.map((s) => (
+            <option value={s.id}>{s.name}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Delivery
+        <select class="engr-select" name="delivery">
+          <>
+            <option>Mixed</option>
+            <option>Internal</option>
+            <option>Contractor</option>
+          </>
+        </select>
+      </label>
+    </div>
+  )
+}
+<div class="pr-pair">
+  <label
+    >Start<input type="date" class="engr-input" name="start" required value={p?.start_day} /></label
+  >
+  <label
+    >Target handover<input
+      type="date"
+      class="engr-input"
+      name="end"
+      required
+      value={p?.end_day}
+    /></label
+  >
+  <label
+    >Budget · {currency}<input
+      type="number"
+      min="0"
+      max="99999999999.99"
+      step="0.01"
+      name="budget"
+      class="engr-input"
+      required
+      value={p ? p.budget_minor / 100 : undefined}
+    /></label
+  >
+  <label
+    >Project manager<select class="engr-select" name="manager" required
+      ><option value="">Choose employee</option>{
+        people.map((u) => (
+          <option value={u.id} selected={u.id === p?.manager_id}>
+            {u.name}
+          </option>
+        ))
+      }</select
+    ></label
+  >
+</div>
+{
+  p && (
+    <label>
+      Reason for change
+      <input class="engr-input" name="note" required maxlength="2000" />
+    </label>
+  )
+}
+<button class="engr-btn engr-btn--primary">{p ? 'Save project' : 'Create project'}</button>

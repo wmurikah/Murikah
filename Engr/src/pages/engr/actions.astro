@@ -1,6 +1,7 @@
 ---
 export const prerender = false;
 
+import { projectActions } from '@engr/projects/actions';
 import Bottlenecks from '@/components/engr/Bottlenecks.astro';
 import { historyTime } from '@engr/workHistory';
 import { slaText } from '@engr/workflow/presentation';
@@ -23,14 +24,17 @@ const mayMonitor =
     ['ENGINEERING_MANAGER', 'ADMIN', 'OWNER', 'FINANCIAL_CONTROLLER'].includes(role),
   );
 const operations = mayMonitor && Astro.url.searchParams.get('view') === 'operations';
-const actions = operations
+const existing = operations
   ? []
   : await getPendingActions(
       await getDb(getEngrEnv(), Astro.locals),
       actor,
       eatDateString(new Date()),
     );
-const payments = actions.filter((a) => a.key === 'payments').length;
+const payments = existing.filter((a) => a.key === 'payments').length;
+const actions = operations
+  ? []
+  : [...existing, ...(await projectActions(await getDb(getEngrEnv(), Astro.locals), actor))];
 ---
 
 <EngrLayout title="Needs my action">
