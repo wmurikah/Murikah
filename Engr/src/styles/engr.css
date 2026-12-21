@@ -502,9 +502,11 @@
   width: 2.75rem;
   height: 2.75rem;
   border-radius: 50%;
-  background: var(--engr-gold);
+  /* Keep a 44px tap target around the 22px badge. */
+  padding: .6875rem;
+  background: var(--engr-gold) content-box;
   color: var(--engr-navy);
-  font-size: .875rem;
+  font-size: .5625rem;
   font-weight: 700;
   cursor: pointer;
   list-style: none;
@@ -512,12 +514,12 @@
 .engr-avatar::-webkit-details-marker { display: none; }
 .engr-avatar__cue {
   position: absolute;
-  bottom: 0;
-  right: 0;
+  bottom: .4375rem;
+  right: .375rem;
   display: grid;
   place-items: center;
-  width: 1.125rem;
-  height: 1.125rem;
+  width: .75rem;
+  height: .75rem;
   border-radius: 50%;
   background: var(--engr-navy);
   border: 1px solid currentColor;
@@ -525,8 +527,7 @@
 }
 .engr-avatar:hover, .engr-avatar:focus-visible, .engr-account__menu[open] .engr-avatar {
   outline: 2px solid var(--engr-on-navy);
-  outline-offset: 2px;
-  border-radius: 50%;
+  outline-offset: -.5rem;
 }
 .engr-account__menu[open] .engr-avatar__cue svg { transform: rotate(180deg); }
 .engr-account__links {
@@ -555,7 +556,32 @@
 }
 .engr-account__links svg { flex: none; }
 .engr-account__links a:is(:hover, :focus-visible, [aria-current]) { background: #ffffff20; }
-.engr-account .engr-account__signout { min-height: 2.75rem; }
+.engr-account__signout {
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.engr-account__signout span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .125rem;
+  min-width: 3.5rem;
+  min-height: 1.375rem;
+  padding-inline: .0625rem;
+  border: 1px solid #ffffff80;
+  border-radius: .3125rem;
+  font-size: .625rem;
+  font-weight: 600;
+}
+.engr-account__signout:is(:hover, :focus-visible) span {
+  background: #ffffff20;
+  border-color: currentColor;
+}
 
 /* Keep the desktop content in place while the rail expands over it. */
 .engr-pin, .engr-navclose { display: none; }
@@ -586,11 +612,12 @@
     height: 2.75rem;
     background: transparent;
     color: inherit;
-    border: 1px solid transparent;
+    border: 0;
     border-radius: .5rem;
     cursor: pointer;
   }
-  .engr-pin:hover, .engr-pin[aria-pressed=true] { background: #ffffff20; border-color: currentColor; }
+  .engr-pin:is(:hover, [aria-pressed=true]) { color: var(--engr-gold); }
+  .engr-pin[aria-pressed=true] svg { fill: currentColor; }
   .is-pinned .engr-sidebar, .engr-sidebar:is(:hover, :has(:focus-visible, .engr-account__menu[open])) {
     width: var(--engr-sidebar-width);
     box-shadow: 6px 0 18px #0b173326;
