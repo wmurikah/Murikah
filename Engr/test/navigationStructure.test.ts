@@ -21,7 +21,7 @@ test('seven collapsible groups contain exactly the approved 28 destinations', ()
   const expected = [
     'Needs my action', 'My inbox', 'Dashboard', 'Report centre',
     'Requests', 'Work orders', 'Maintenance', 'Assets',
-    'Capital Projects', 'My project tasks',
+    'Project register', 'My project tasks',
     'RFQs', 'LPOs', 'Contractors', 'Rate cards',
     'Costs', 'Bills', 'Invoices', 'Payments',
     'Locations', 'Regions', 'Technicians', 'Engineers in charge', 'SLAs',
