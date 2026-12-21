@@ -1,0 +1,14 @@
+---
+import Icon from '@/components/engr/EngrIcon.astro';
+import { canAdministerProjectRoles } from '@engr/projects/read';
+
+const actor = Astro.locals.engr;
+---
+
+{
+  actor && canAdministerProjectRoles(actor) && (
+    <a class="engr-btn engr-btn--secondary" href="/admin/roles/projects">
+      <Icon name="projects" size={16} /> Project roles
+    </a>
+  )
+}

@@ -8,6 +8,8 @@ import { runMigrations } from '../db/migrate.ts';
 import { loadUserAuth } from '../src/lib/engr/auth/rbac.ts';
 import {
   projects,
+  projectRoleChoices,
+  members,
   tasks,
   choices,
   relatedTasks,
@@ -483,4 +485,100 @@ test('Sample assignments also work without a dedicated technician and leave live
     assert.equal(new Set([sample.manager_id, item.owner_id, item.worker_id]).size, 3);
   }
   assert.deepEqual(await projectActions(db, a.engineer), before);
+});
+
+test('Role administration changes one team without changing account grants or project settings', async (ctx) => {
+  const { db, close } = database();
+  ctx.after(close);
+  const a = await fixture(db);
+  await db.executeMultiple(`
+    INSERT INTO users(id,org_id,full_name,email) VALUES('admin','o','Admin','admin@example.test');
+    INSERT INTO user_roles(user_id,role_id) SELECT 'admin',id FROM roles WHERE code='ADMIN';
+  `);
+  const admin = { orgId: 'o', userId: 'admin', ...(await loadUserAuth(db, 'o', 'admin')) };
+  const project = await changeProject(db, admin, create);
+  const other = await changeProject(db, a.owner, { ...create, name: 'Other project' });
+  const read = async () => (await projects(db, admin, project))[0];
+  const before = await read();
+  const appoint = {
+    action: 'changeManager',
+    manager: 'other',
+    project,
+    version: '1',
+    note: 'Cover leave',
+  };
+  for (const actor of [admin, a.owner, a.manager]) {
+    assert.equal((await projectRoleChoices(db, actor))?.length, 2);
+  }
+  for (const actor of [
+    a.pm,
+    a.engineer,
+    a.viewer,
+    a.tech,
+    a.vendor,
+    a.field,
+    { ...admin, perms: ['roles.manage', 'workorder.view'] },
+    { ...admin, perms: ['roles.manage', 'engineer_assignments.manage'] },
+    { ...admin, roles: ['ENGINEER'] },
+  ]) {
+    assert.equal(await projectRoleChoices(db, actor), null);
+    await assert.rejects(changeProject(db, actor, appoint), { code: 'denied' });
+  }
+  assert.deepEqual(await projectRoleChoices(db, { ...admin, orgId: 'x' }), []);
+  await assert.rejects(changeProject(db, { ...admin, orgId: 'x' }, appoint), { code: 'denied' });
+  await assert.rejects(changeProject(db, admin, { ...appoint, note: ' ' }), { code: 'note' });
+  for (const manager of ['field', 'pm', 'station', 'vendor', 'tech', 'unknown']) {
+    await assert.rejects(changeProject(db, admin, { ...appoint, manager }), { code: 'member' });
+  }
+  await changeProject(db, admin, { ...appoint, budget: '0', name: 'Ignored' });
+  const after = await read();
+  assert.equal(after.manager_id, 'other');
+  assert.equal(after.budget_minor, before.budget_minor);
+  assert.equal(after.name, before.name);
+  assert.equal((await projects(db, admin, other))[0].manager_id, 'pm');
+  assert.deepEqual(await projects(db, a.pm, project), []);
+  assert.deepEqual(await loadUserAuth(db, 'o', 'other'), {
+    roles: a.other.roles,
+    perms: a.other.perms,
+  });
+  assert.ok(
+    (await events(db, after)).some(
+      (e) => e.event === 'Project manager changed' && e.note.includes('Cover leave'),
+    ),
+  );
+  await assert.rejects(changeProject(db, admin, appoint), { code: 'stale' });
+  await changeProject(db, a.owner, {
+    project,
+    action: 'addMember',
+    member: 'engineer',
+    duty: 'Engineer',
+    version: '2',
+  });
+  await changeProject(db, admin, {
+    project,
+    action: 'addMember',
+    member: 'field',
+    duty: 'Internal technician',
+    version: '3',
+  });
+  assert.deepEqual(
+    (await members(db, after)).map((m) => m.id),
+    ['engineer', 'field'],
+  );
+  await assert.rejects(
+    changeProject(db, a.owner, { ...appoint, version: '4', manager: 'engineer' }),
+    { code: 'member' },
+  );
+  await db.execute({ sql: "UPDATE projects SET state='On hold' WHERE id=?", args: [project] });
+  await changeProject(db, a.owner, { ...appoint, version: '4', manager: 'pm' });
+  for (const state of ['Site review', 'Handover', 'Complete', 'Cancelled']) {
+    await db.execute({ sql: 'UPDATE projects SET state=? WHERE id=?', args: [state, project] });
+    assert.deepEqual(
+      (await projectRoleChoices(db, admin))?.map((p) => p.id),
+      [other],
+    );
+    await assert.rejects(changeProject(db, admin, { ...appoint, version: '5' }), {
+      code: ['Complete', 'Cancelled'].includes(state) ? 'stale' : 'denied',
+    });
+  }
 });

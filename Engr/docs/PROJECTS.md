@@ -15,6 +15,16 @@ Deploy Engr after verifying 013. No credentials or additional services are requi
 
 Ordinary requests, repairs and scheduled maintenance remain under **Operations**. Use **Projects** when work needs a shared budget, dependencies and handover. In a register that includes project work, filter **Work type** for Project or Operational. Linking a record keeps its existing dispatch, approval and payment steps in place. Project details are visible only to authorised users. **Needs my action** separates operational tasks from the project queue.
 
+## Assign project roles
+
+Open **Administration → Roles → Project roles** or choose **Project roles** on the Edit Engineer screen. Choose **Assign roles** beside an active or on-hold project. You can also open **Projects → Project register → select a project → Team**.
+
+* **Project manager** replaces the current PM. Choose an eligible employee and enter a reason. The change is recorded in History. For a new project, select the first PM when creating it.
+* **Engineer** and **Internal technician** add eligible staff to the team. Assign work separately in Tasks. Reassign unfinished work before removing someone from the team.
+* The location manager comes from Locations. Contractors are selected per task and assign their own technicians.
+
+Appointments apply to one project. The organisation permission matrix stays unchanged. The default Owner, Administrator and Engineering Manager roles can manage teams. The Roles shortcut requires Roles access and the existing project management grants (Manage engineer routing assignments and View work orders). A platform owner uses their assigned role and grants in the selected organisation.
+
 ## Try one sample
 
 As an engineering manager, select **Try a sample project**, choose a location and select **Create sample project**. This saves one 21-day solar backup installation plan per organisation with six tasks and a practice budget of 1,500,000 in the base currency. The PM, reviewers and workers are selected randomly from active eligible accounts. At least two eligible engineering staff and a third engineer or internal technician are needed. Each task has a separate worker, reviewer and PM. The location manager stays independent.

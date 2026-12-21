@@ -5,6 +5,7 @@ import { insertUpload, type Upload } from '../repos/attachments.ts';
 import { eatDateString } from '../time.ts';
 import {
   projects,
+  canEditTeam,
   employees,
   permissions,
   rights,
@@ -103,13 +104,13 @@ export async function changeProject(
   const needNote = () => check(note, 'note');
   const manager = val('manager'),
     member = val('member');
-  const eligible = async (who: string, field = false) =>
-    check(
-      (await employees(tx, org)).some(
-        (e) => e.id === who && (field || e.code !== 'INTERNAL_TECHNICIAN'),
-      ),
-      'member',
+  const eligible = async (who: string, field = false) => {
+    const employee = (await employees(tx, org)).find(
+      (e) => e.id === who && (field || e.code !== 'INTERNAL_TECHNICIAN'),
     );
+    check(employee, 'member');
+    return employee;
+  };
   let sample = false;
   try {
     if (action === 'sample') {
@@ -201,7 +202,7 @@ export async function changeProject(
           id,
           org,
         );
-      const mutable = r.active || p.state === 'On hold';
+      const mutable = canEditTeam(p.state);
       const handoverReady = async () => {
         const live = await full();
         check(live.length && live.every((t) => t.state === 'Complete'), 'handover');
@@ -217,16 +218,8 @@ export async function changeProject(
         );
         check(costs.approved <= p.budget_minor, 'budget');
       };
-      if (action === 'settings') {
-        check(r.manage && mutable);
-        needNote();
-        validDates(start, end);
-        check(name && name.length <= 120, 'invalid');
-        check(
-          !all.some((t) => t.state !== 'Cancelled' && (t.start_day < start || t.end_day > end)),
-          'dates',
-        );
-        await eligible(manager);
+      const eligibleManager = async () => {
+        const next = await eligible(manager);
         check(
           !(await exists(
             'SELECT 1 FROM project_members WHERE org_id=? AND project_id=? AND user_id=?',
@@ -236,6 +229,27 @@ export async function changeProject(
           )),
           'member',
         );
+        return next;
+      };
+      if (action === 'changeManager') {
+        check(r.manage && mutable);
+        needNote();
+        check(manager !== p.manager_id, 'member');
+        const next = await eligibleManager();
+        await run('UPDATE projects SET manager_id=? WHERE org_id=? AND id=?', manager, org, id);
+        event = 'Project manager changed';
+        detail = p.manager + ' → ' + next.name + ' · ' + note;
+        notify(manager);
+      } else if (action === 'settings') {
+        check(r.manage && mutable);
+        needNote();
+        validDates(start, end);
+        check(name && name.length <= 120, 'invalid');
+        check(
+          !all.some((t) => t.state !== 'Cancelled' && (t.start_day < start || t.end_day > end)),
+          'dates',
+        );
+        await eligibleManager();
         const station = val('station') || p.station_id;
         const delivery = val('delivery') || p.delivery;
         check(['Internal', 'Mixed', 'Contractor'].includes(delivery), 'invalid');
@@ -760,7 +774,7 @@ export async function changeProject(
           if (action === 'rework') notify(t.worker_id);
         } else throw new ProjectError('invalid');
       }
-      if (action !== 'settings') notify(p.manager_id);
+      if (action !== 'settings' && action !== 'changeManager') notify(p.manager_id);
       check(
         (
           await run(

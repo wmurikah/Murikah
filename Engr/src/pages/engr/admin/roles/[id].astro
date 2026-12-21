@@ -9,6 +9,7 @@ export const prerender = false;
  * clones it for this organisation first (copy-on-write), so the shared role is
  * never changed for anyone else. Gate: roles.manage.
  */
+import ProjectRolesLink from '@/components/engr/ProjectRolesLink.astro';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
@@ -19,6 +20,7 @@ import {
   type PermissionRow,
 } from '@engr/repos/adminRoles';
 import { can } from '@engr/auth/rbac';
+import { canAdministerProjectRoles } from '@engr/projects/read';
 import { mayManageRoleCode, userManagementScope } from '@engr/auth/adminPolicy';
 import { titleCase, displayLocationTerminology } from '@engr/format';
 
@@ -68,8 +70,18 @@ const moduleLabel = (m: string) => MODULE_LABELS[m] ?? titleCase(m);
   <div class="engr-page-head">
     <div>
       <h1>{isNew ? 'New role' : `Edit ${displayLocationTerminology(role?.name ?? 'role')}`}</h1>
+      {canManageThisRole && (
+        <p class="engr-lead">
+          {canAdministerProjectRoles(engr)
+            ? 'Assign project managers, engineers and internal technicians per project.'
+            : 'Ask a project administrator to assign staff on the project’s Team tab.'}
+        </p>
+      )}
     </div>
-    <a href="/admin/roles" class="engr-btn engr-btn--secondary engr-icon-btn" aria-label="Back to roles" title="Back to roles"><EngrIcon name="back" /></a>
+    <div class="engr-actionbar">
+      {canManageThisRole && <ProjectRolesLink />}
+      <a href="/admin/roles" class="engr-btn engr-btn--secondary engr-icon-btn" aria-label="Back to roles" title="Back to roles"><EngrIcon name="back" /></a>
+    </div>
   </div>
 
   {
