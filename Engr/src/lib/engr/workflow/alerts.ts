@@ -35,7 +35,7 @@ export async function savePolicy(db: Client, orgId: string, user: string, policy
 }
 
 type Target = { recipientType: RecipientType; recipientId: string };
-async function recipients(db: SqlExecutor, org: string, t: Task, late: boolean): Promise<Target[]> {
+export async function recipients(db: SqlExecutor, org: string, t: Task, late: boolean): Promise<Target[]> {
   if (!late && t.awaitingQuotes) {
     const pending = await db.execute({
       sql: `SELECT DISTINCT i.contractor_id FROM rfq_invitations i

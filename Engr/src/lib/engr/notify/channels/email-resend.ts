@@ -1,3 +1,4 @@
+import { renderEmail } from '../renderEmail.ts';
 /**
  * Email via Resend. Sends the notification to the recipient's email, from the
  * verified EMAIL_FROM address. Outside production, or without credentials, it
@@ -16,7 +17,8 @@ async function emailContent(notification: OutboundNotification, email: string) {
   if (notification.entityType !== 'work_order' || !notification.entityId) {
     return { subject: title, text: notification.body ?? title };
   }
-  const url = 'https://engr.murikah.com' + workOrderPath(notification.entityId, notification.portal);
+  const url =
+    'https://engr.murikah.com' + workOrderPath(notification.entityId, notification.portal);
   const text = [title, notification.body, 'Open work order: ' + url].filter(Boolean).join('\n\n');
   if (!number) return { subject: title, text };
   // Keep recipient addresses and internal IDs out of the transport headers.
@@ -54,18 +56,32 @@ export const emailChannel: Channel = {
       return { outcome: 'deferred', message: 'email delivery is not configured' };
     }
     try {
+      const cc = [
+        ...new Set(notification.mail?.cc?.map((address) => address.trim().toLowerCase())),
+      ].filter((address) => address && address !== recipient.email!.trim().toLowerCase());
       const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${env.email.apiKey}`,
           'Content-Type': 'application/json',
+          'Idempotency-Key': 'engr-' + notification.id,
         },
         body: JSON.stringify({
-          from: env.email.from,
+          from:
+            notification.mail && !env.email.from.includes('<')
+              ? notification.mail.org.replace(/[^a-z0-9 .-]/gi, '').trim() +
+                ' Engineering <' +
+                env.email.from +
+                '>'
+              : env.email.from,
           to: [recipient.email],
           ...(await emailContent(notification, recipient.email)),
+          ...(notification.mail ? renderEmail(notification.mail, recipient.name) : {}),
+          ...(cc.length ? { cc } : {}),
         }),
       });
+      if (res.status === 429 && notification.templateKey?.startsWith('scheduled.'))
+        return { outcome: 'deferred', message: 'Email rate limit reached. Retry next cycle.' };
       if (!res.ok) return { outcome: 'failed', message: `resend http ${res.status}` };
       // HTTP success is the provider's acceptance signal. A malformed or empty
       // optional response body must not cause a retry of an accepted auth link.

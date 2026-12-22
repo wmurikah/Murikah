@@ -8,6 +8,9 @@ import {
   isPrivilegedAuthPath,
   isSensitiveMutationPath,
   mfaPathAllowed,
+  authPath,
+  continueAt,
+  pageDestination,
   requiredMfaStage,
   safeMfaNext,
 } from '@engr/auth/mfaGate';
@@ -32,7 +35,30 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const appPath = toAppPath(pathname);
   context.locals.engrPath = appPath;
 
-  if (isPublicAppPath(appPath)) return next();
+  const authResponse = async () => {
+    const response = await next();
+    const location = response.headers.get('location');
+    if (
+      location &&
+      context.request.method === 'POST' &&
+      context.url.searchParams.has('next') &&
+      [
+        '/api/auth/login',
+        '/api/auth/change-password',
+        '/api/auth/mfa/enroll/start',
+        '/api/auth/mfa/enroll/confirm',
+      ].includes(appPath)
+    ) {
+      response.headers.set('location', authPath(location, context.url));
+    }
+    return response;
+  };
+  if (isPublicAppPath(appPath)) return authResponse();
+  const destinationPath =
+    appPath.startsWith('/mfa/') || appPath === '/change-password'
+      ? authPath('/', context.url)
+      : pageDestination(appPath, context.url);
+  const login = continueAt('/login', destinationPath);
   const isApi = isEngrApiPath(appPath);
 
   let env: ReturnType<typeof getEngrEnv>;
@@ -47,7 +73,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const authStarted = performance.now();
   const session = await readSession(context.request, env.sessionSecret);
   if (!session) {
-    return isApi ? jsonResponse({ error: 'unauthorised' }, 401) : context.redirect('/login');
+    return isApi ? jsonResponse({ error: 'unauthorised' }, 401) : context.redirect(login);
   }
 
   const secure = context.url.protocol === 'https:';
@@ -60,7 +86,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
           status: 401,
           headers: { ...headers, 'content-type': 'application/json' },
         })
-      : new Response(null, { status: 303, headers: { ...headers, location: '/login' } });
+      : new Response(null, { status: 303, headers: { ...headers, location: login } });
   }
   const [current, roleRows, permRows, policy] = await db.batch(
     [
@@ -118,7 +144,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
           status: 401,
           headers: { ...headers, 'content-type': 'application/json' },
         })
-      : new Response(null, { status: 303, headers: { ...headers, location: '/login' } });
+      : new Response(null, { status: 303, headers: { ...headers, location: login } });
   }
 
   // Permissions and roles are intentionally loaded from the current database,
@@ -143,7 +169,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (gate !== 'allow') {
     return gate === 'forbid'
       ? jsonResponse({ error: 'password_change_required' }, 403)
-      : context.redirect('/change-password');
+      : context.redirect(continueAt('/change-password', destinationPath));
   }
   if (
     passwordChangeRequired ||
@@ -152,7 +178,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   ) {
     // Restricted sessions never receive application locals, roles, tenant
     // switching, or permission-bearing repository access.
-    return next();
+    return authResponse();
   }
 
   const platformOwner = Number(account.is_platform_owner ?? 0) === 1;
@@ -162,7 +188,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (!enforced && (session.authStage === 'mfa-enroll' || session.authStage === 'mfa-challenge')) {
     return new Response(null, {
       status: 303,
-      headers: { location: '/login', 'set-cookie': clearSession(secure) },
+      headers: { location: login, 'set-cookie': clearSession(secure) },
     });
   }
   const administrator = currentAuth.roles.includes('OWNER') || currentAuth.roles.includes('ADMIN');
@@ -193,26 +219,23 @@ export const onRequest = defineMiddleware(async (context, next) => {
         );
       }
       const destination = mfaRequirement === 'enroll' ? '/mfa/enroll' : '/mfa/challenge';
-      let nextPath = privilegedPath && !isApi ? appPath : '/';
+      let nextPath = !isApi ? destinationPath : '/';
       if (sensitiveMutation) {
         const referrer = context.request.headers.get('referer');
         if (referrer) {
           try {
             const parsed = new URL(referrer);
             if (parsed.origin === context.url.origin)
-              nextPath = safeMfaNext(parsed.pathname, context.url.origin);
+              nextPath = pageDestination(parsed.pathname, parsed);
           } catch {
             // Ignore invalid or cross-origin referrers.
           }
         }
       }
-      const location =
-        mfaRequirement === 'challenge'
-          ? `${destination}?next=${encodeURIComponent(safeMfaNext(nextPath, context.url.origin))}`
-          : destination;
+      const location = continueAt(destination, safeMfaNext(nextPath, context.url.origin));
       return context.redirect(location);
     }
-    return next();
+    return authResponse();
   }
 
   const homeOrgId = session.org;
@@ -259,7 +282,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   };
 
   const authReady = performance.now();
-  const response = await next();
+  const response = await authResponse();
   // Browser DevTools can now distinguish the Turso client setup, current-grant
   // check, and page/API rendering. Values are durations only, never identities.
   const measured = new Response(response.body, response);

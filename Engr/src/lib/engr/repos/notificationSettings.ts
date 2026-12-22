@@ -1,8 +1,10 @@
+import { ccChoices, emailKey, validPolicy, type EmailPolicy } from '../notify/emailPolicy.ts';
 /** Organisation-level notification preferences. Provider credentials stay in
  * Cloudflare secrets; this repository stores only safe channel/policy choices. */
 import type { Client } from '@libsql/client/web';
 
 export interface NotificationSettings {
+  emailPolicy?: EmailPolicy;
   emailEnabled: boolean;
   smsEnabled: boolean;
   quietStart: string;
@@ -86,6 +88,18 @@ export async function saveNotificationSettings(
     ['sms_monthly_cap', input.smsMonthlyCap],
   ];
 
+  if (input.emailPolicy) {
+    const eligible = new Set((await ccChoices(db, ctx.orgId)).map((u) => u.id));
+    if (
+      !validPolicy(input.emailPolicy) ||
+      input.emailPolicy.ccUserIds.some((id) => !eligible.has(id))
+    )
+      return {
+        ok: false,
+        message: 'Check email times, reminder intervals and designated engineers.',
+      };
+    values.push([emailKey, input.emailPolicy]);
+  }
   const tx = await db.transaction('write');
   try {
     for (const [key, value] of values) {
@@ -107,6 +121,7 @@ export async function saveNotificationSettings(
         ctx.orgId,
         JSON.stringify({
           channels,
+          emailPolicy: input.emailPolicy,
           quiet_hours: values[1][1],
           sms_monthly_cap: input.smsMonthlyCap,
         }),

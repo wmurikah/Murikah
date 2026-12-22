@@ -40,9 +40,9 @@ export async function projectActions(db: SqlExecutor, a: Actor) {
   const assigned = await tasks(db, a);
   const costs =
     r.manage && a.perms.includes('cost.approve')
-      ? await rows<{ project_id: string; reference: string }>(
+      ? await rows<{ id: string; project_id: string; reference: string }>(
           db,
-          "SELECT project_id,reference FROM project_internal_costs WHERE org_id=? AND state='Pending' AND maker_id<>?",
+          "SELECT id,project_id,reference FROM project_internal_costs WHERE org_id=? AND state='Pending' AND maker_id<>?",
           a.orgId,
           a.userId,
         )
@@ -78,7 +78,7 @@ export async function projectActions(db: SqlExecutor, a: Actor) {
       if (action) add(action, t.title, t.state, t.end_day, '?tab=tasks#t-' + t.id);
     }
     for (const c of costs.filter((c) => c.project_id === p.id))
-      add('Review cost', c.reference, 'Pending', p.end_day, '?tab=costs');
+      add('Review cost', c.reference, 'Pending', p.end_day, '?tab=costs#cost-' + c.id);
     if (x.pm && items.length && items.every((t) => t.state === 'Complete'))
       add('Prepare handover', p.name, p.state, p.end_day, '?tab=handover');
   }

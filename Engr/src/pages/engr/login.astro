@@ -1,4 +1,5 @@
 ---
+import { authPath } from '@engr/auth/mfaGate';
 export const prerender = false;
 
 /**
@@ -57,7 +58,7 @@ const errId = 'engr-login-error';
     )
   }
 
-  <form method="post" action="/api/auth/login" class="engr-authform">
+  <form method="post" action={authPath('/api/auth/login', Astro.url)} class="engr-authform">
     <div class="engr-field">
       <label for="email">Email</label>
       <input

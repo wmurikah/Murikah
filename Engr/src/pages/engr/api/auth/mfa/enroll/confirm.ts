@@ -1,3 +1,4 @@
+import { authPath } from '@engr/auth/mfaGate';
 export const prerender = false;
 import type { APIRoute } from 'astro';
 import { getEngrEnv } from '@engr/env';
@@ -130,7 +131,7 @@ export const POST: APIRoute = async ({ request }) => {
   );
   const list = codes.map((item) => `<li><code>${escapeHtml(item)}</code></li>`).join('');
   return new Response(
-    `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>Recovery codes</title></head><body><main><h1>Save your recovery codes</h1><p>Each code works once. Store them somewhere safe; they will not be shown again.</p><ol>${list}</ol><p><a href="/">I have saved these codes</a></p></main></body></html>`,
+    `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>Recovery codes</title></head><body><main><h1>Save your recovery codes</h1><p>Each code works once. Store them somewhere safe; they will not be shown again.</p><ol>${list}</ol><p><a href="${escapeHtml(authPath('/', new URL(request.url)))}">I have saved these codes</a></p></main></body></html>`,
     {
       status: 200,
       headers: {

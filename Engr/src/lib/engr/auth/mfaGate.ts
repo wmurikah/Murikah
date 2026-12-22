@@ -57,6 +57,11 @@ export function isSensitiveMutationPath(appPath: string, method: string): boolea
 const ALLOWED_NEXT_SECTIONS = [
   '/admin',
   '/projects',
+  '/actions',
+  '/contractor',
+  '/technician',
+  '/pm',
+  '/notifications',
   '/requests',
   '/rfqs',
   '/lpos',
@@ -87,7 +92,7 @@ export function safeMfaNext(value: string, publicOrigin: string): string {
       )
     )
       return '/';
-    return `${target.pathname}${target.search}`;
+    return target.pathname + target.search + (/^#[\w-]+$/.test(target.hash) ? target.hash : '');
   } catch {
     return '/';
   }
@@ -126,4 +131,24 @@ export function requiredMfaStage(input: {
 
 export function mfaPathAllowed(requirement: MfaRequirement, appPath: string): boolean {
   return (requirement === 'enroll' ? ENROLL_PATHS : CHALLENGE_PATHS).has(appPath);
+}
+
+// Carry only an internal, read-only page through each step of authentication.
+// The link repeats its fragment in "section" because browsers omit hashes on HTTP requests.
+export function pageDestination(path: string, url: URL) {
+  const query = new URLSearchParams(url.search);
+  const section = query.get('section');
+  query.delete('section');
+  const fragment = section && /^[\w-]+$/.test(section) ? '#' + section : '';
+  return safeMfaNext(path + (query.size ? '?' + query : '') + fragment, url.origin);
+}
+
+export function continueAt(path: string, next: string) {
+  if (next === '/') return path;
+  if (path === '/') return next;
+  return path + (path.includes('?') ? '&' : '?') + 'next=' + encodeURIComponent(next);
+}
+
+export function authPath(path: string, url: URL) {
+  return continueAt(path, safeMfaNext(url.searchParams.get('next') ?? '/', url.origin));
 }

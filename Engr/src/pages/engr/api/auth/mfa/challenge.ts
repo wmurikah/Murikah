@@ -35,7 +35,7 @@ export const POST: APIRoute = async ({ request }) => {
     args: [session.sub, session.org],
   });
   const row = result.rows[0];
-  if (!row) return new Response(null, { status: 303, headers: { location: '/mfa/enroll' } });
+  if (!row) return new Response(null, { status: 303, headers: { location: '/mfa/enroll?next=' + encodeURIComponent(next) } });
   const failures = await db.execute({
     sql: `SELECT COUNT(*) AS n FROM audit_logs
            WHERE actor_user_id = ? AND action = 'auth.mfa.challenge.failed'
