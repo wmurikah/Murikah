@@ -78,6 +78,34 @@
   margin-top: 0.3rem;
   font-size: 1.15rem;
 }
+.pr-teammate {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(5rem, 1fr);
+  align-items: start;
+  gap: 0.5rem;
+}
+.pr-teammate details {
+  justify-self: end;
+}
+.pr-teammate details > summary {
+  padding-top: 0;
+}
+@media (max-width: 40rem) {
+  .pr-teammate {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.125rem 0.5rem;
+  }
+  .pr-teammate span {
+    grid-column: 1;
+  }
+  .pr-teammate details {
+    grid-area: 1 / 2 / 3 / 3;
+  }
+  .pr-teammate details[open] {
+    grid-area: auto / 1 / auto / -1;
+    justify-self: stretch;
+  }
+}
 .pr-row,
 .pr-nav {
   display: flex;

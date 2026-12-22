@@ -8,6 +8,7 @@ export const prerender = false;
  * Gate: roles.view to see, roles.manage to change.
  */
 import { displayLocationTerminology } from '@engr/format';
+import ProjectRolesLink from '@/components/engr/ProjectRolesLink.astro';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import EmptyState from '@/components/engr/EmptyState.astro';
 import { getEngrEnv } from '@engr/env';
@@ -37,13 +38,12 @@ if (allowed) {
     <div>
       <h1>Roles</h1>
     </div>
-    {
-      canManage && (
-        <a href="/admin/roles/new" class="engr-btn engr-btn--primary">
-          New role
-        </a>
-      )
-    }
+    <div class="engr-actionbar">
+      {allowed && <ProjectRolesLink />}
+      {canManage && (
+        <a href="/admin/roles/new" class="engr-btn engr-btn--primary">New role</a>
+      )}
+    </div>
   </div>
 
   {

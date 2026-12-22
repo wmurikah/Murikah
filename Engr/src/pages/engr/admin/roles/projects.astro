@@ -1,0 +1,85 @@
+---
+export const prerender = false;
+import EngrLayout from '@/layouts/EngrLayout.astro';
+import { getDb } from '@engr/db';
+import { getEngrEnv } from '@engr/env';
+import { projectRoleChoices } from '@engr/projects/read';
+import { sampleNumber } from '@engr/projects/sample';
+
+const actor = Astro.locals.engr;
+if (!actor) return Astro.redirect('/login');
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+const choices = await projectRoleChoices(await getDb(getEngrEnv(), Astro.locals), actor);
+if (choices === null)
+  return new Response('Project role management requires project and role access.', { status: 403 });
+---
+
+<EngrLayout title="Project roles">
+  <div class="engr-page-head">
+    <div>
+      <h1>Project roles</h1>
+      <p class="engr-lead">
+        Choose a project to assign its manager, engineers and internal technicians.
+      </p>
+    </div>
+    <div class="engr-actionbar">
+      <a href="/admin/roles" class="engr-btn engr-btn--secondary">Organisation roles</a>
+      {
+        choices && (
+          <a href="/projects?new=1#new" class="engr-btn engr-btn--primary">
+            New project
+          </a>
+        )
+      }
+    </div>
+  </div>
+  {
+    choices === undefined ? (
+      <p class="engr-notice">Projects require database migration 013.</p>
+    ) : choices.length === 0 ? (
+      <p class="engr-empty">
+        No active or on-hold projects. Choose a project manager when creating a project.
+      </p>
+    ) : (
+      <div class="engr-tablewrap">
+        <table data-register data-compact class="engr-table" aria-label="Project roles">
+          <thead>
+            <tr>
+              <th scope="col">Project</th>
+              <th scope="col">Location</th>
+              <th scope="col">Project manager</th>
+              <th scope="col">Status</th>
+              <th scope="col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {choices.map((p) => (
+              <tr>
+                <td>
+                  <a href={`/projects/${p.id}?tab=team`}>
+                    {p.project_no === sampleNumber ? 'Sample' : p.project_no} · {p.name}
+                  </a>
+                </td>
+                <td>{p.station}</td>
+                <td>{p.manager}</td>
+                <td>{p.state}</td>
+                <td>
+                  <a
+                    class="engr-btn engr-btn--secondary"
+                    aria-label={'Assign roles for ' + p.name}
+                    href={`/projects/${p.id}?tab=team#assign`}
+                  >
+                    Assign roles
+                  </a>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )
+  }
+  <p class="engr-lead">
+    Assignments apply to one project. Teams are locked during handover and after closure.
+  </p>
+</EngrLayout>

@@ -167,6 +167,23 @@ export async function projects(db: SqlExecutor, a: Actor, id?: string) {
     ...(id ? [id] : []),
   );
 }
+export function canAdministerProjectRoles(a: Actor) {
+  return rights(a).manage && (a.perms.includes('roles.view') || a.perms.includes('roles.manage'));
+}
+
+export function canEditTeam(state: string) {
+  return state === 'Active' || state === 'On hold';
+}
+
+export async function projectRoleChoices(db: SqlExecutor, a: Actor) {
+  if (!canAdministerProjectRoles(a)) return null;
+  const installed = await db.execute(
+    "SELECT 1 FROM sqlite_schema WHERE name='projects' AND type='table'",
+  );
+  if (!installed.rows.length) return undefined;
+  return (await projects(db, a)).filter((p) => canEditTeam(p.state));
+}
+
 export function tasks(db: SqlExecutor, a: Actor, projectId?: string) {
   const [filter, params] = taskScope(a);
   const { access, args } = projectScope(a);

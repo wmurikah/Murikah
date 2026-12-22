@@ -10,6 +10,7 @@ export const prerender = false;
  * revokes their sessions and forces replacement at the next login.
  */
 import { displayLocationTerminology } from '@engr/format';
+import ProjectRolesLink from '@/components/engr/ProjectRolesLink.astro';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { getEngrEnv } from '@engr/env';
 import { getDb } from '@engr/db';
@@ -184,7 +185,8 @@ const selectedRoleIds = new Set(u?.roleIds ?? []);
         )}
         {canAssignRoles && (
           <fieldset class="engr-field engr-formgrid__full">
-            <legend>Roles</legend>
+            <legend>Organisation roles</legend>
+            {!isNew && <ProjectRolesLink />}
             <input type="hidden" name="roles_present" value="1" />
             <ul class="engr-checklist">
               {roles.map((role) => (
