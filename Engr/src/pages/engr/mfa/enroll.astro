@@ -1,4 +1,5 @@
 ---
+import { authPath } from '@engr/auth/mfaGate';
 export const prerender = false;
 
 import EngrAuthLayout from '@/layouts/EngrAuthLayout.astro';
@@ -74,7 +75,7 @@ const error = Astro.url.searchParams.get('error');
     !mfaConfigured ? null : enabled ? (
       <>
         <p>Authenticator enabled.</p>
-        <a class="engr-btn engr-btn--primary" href="/">
+        <a class="engr-btn engr-btn--primary" href={authPath('/', Astro.url)}>
           Continue
         </a>
       </>
@@ -85,7 +86,7 @@ const error = Astro.url.searchParams.get('error');
         <p class="engr-field__hint">
           Cannot scan? Enter this setup key: <strong>{secret}</strong>
         </p>
-        <form method="post" action="/api/auth/mfa/enroll/confirm" class="engr-authform">
+        <form method="post" action={authPath('/api/auth/mfa/enroll/confirm', Astro.url)} class="engr-authform">
           <div class="engr-field">
             <label for="code">Six-digit authenticator code</label>
             <input
@@ -106,7 +107,7 @@ const error = Astro.url.searchParams.get('error');
         </form>
       </>
     ) : (
-      <form method="post" action="/api/auth/mfa/enroll/start" class="engr-authform">
+      <form method="post" action={authPath('/api/auth/mfa/enroll/start', Astro.url)} class="engr-authform">
         <p>Have your authenticator app ready.</p>
         {session.authStage !== 'mfa-enroll' && (
           <div class="engr-field">

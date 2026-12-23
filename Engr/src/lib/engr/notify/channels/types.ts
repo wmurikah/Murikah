@@ -15,6 +15,7 @@ export interface OutboundNotification {
   templateKey: string | null;
   entityType: string | null;
   entityId: string | null;
+  mail?: import('../renderEmail.ts').Mail;
   threadRootId?: string;
   portal?: 'contractor' | 'technician';
 }

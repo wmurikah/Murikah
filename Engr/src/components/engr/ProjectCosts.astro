@@ -48,7 +48,7 @@ const title = (id: string) => tasks.find((t) => t.id === id)?.title;
 {!c.internal.length && <p class="engr-empty">No internal costs submitted.</p>}
 {
   c.internal.map((i) => (
-    <section class="engr-panel pr-stack">
+    <section class="engr-panel pr-stack" id={'cost-'+i.id}>
       <div class="pr-row">
         <>
           <strong>

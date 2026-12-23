@@ -1,3 +1,4 @@
+import { prepareEmail } from './prepareEmail.ts';
 /**
  * The notification dispatcher: the only reader of QUEUED rows. Producers only
  * ever insert QUEUED; this drains them. The notifications table is the contract,
@@ -97,7 +98,9 @@ async function resolveRecipient(
   }
   if (row.recipient_contractor_id != null) {
     const res = await db.execute({
-      sql: `SELECT name, phone, email FROM contractors WHERE id = ? AND org_id = ? LIMIT 1`,
+      sql: `SELECT v.name, v.phone, coalesce(nullif(trim(v.email),''),u.email) email
+              FROM contractors v LEFT JOIN users u ON u.org_id=v.org_id AND u.id=v.portal_user_id AND u.status='ACTIVE' AND u.deleted_at IS NULL
+             WHERE v.id=? AND v.org_id=? LIMIT 1`,
       args: [String(row.recipient_contractor_id), orgId],
     });
     const r = res.rows[0];
@@ -111,7 +114,9 @@ async function resolveRecipient(
   }
   if (row.recipient_technician_id != null) {
     const res = await db.execute({
-      sql: `SELECT full_name AS name, phone, email FROM technicians WHERE id = ? AND org_id = ? LIMIT 1`,
+      sql: `SELECT v.full_name AS name, v.phone, coalesce(nullif(trim(v.email),''),u.email) email
+              FROM technicians v LEFT JOIN users u ON u.org_id=v.org_id AND u.id=v.portal_user_id AND u.status='ACTIVE' AND u.deleted_at IS NULL
+             WHERE v.id=? AND v.org_id=? LIMIT 1`,
       args: [String(row.recipient_technician_id), orgId],
     });
     const r = res.rows[0];
@@ -366,6 +371,32 @@ export async function runDispatch(
       continue;
     }
 
+    if (effectiveKey === 'EMAIL' && !authTemplate) {
+      try {
+        const mail = await prepareEmail(db, notification, row, now);
+        if (!mail) {
+          // No SUPPRESSED enum in the current schema. Keep the deduplication
+          // marker out of sent counts and never use it as a thread root.
+          await db.execute({
+            sql: `UPDATE notifications SET status='READ', sent_at=NULL,
+              error='Suppressed: stale action or recipient no longer eligible' WHERE id=?`,
+            args: [id],
+          });
+          summary.skipped++;
+          continue;
+        }
+        notification.mail = mail;
+      } catch (error) {
+        console.error('[engr.email] Review failed', id, error);
+        await db.execute({
+          sql: `UPDATE notifications SET status='QUEUED', sent_at=NULL, error='Email validation deferred' WHERE id=?`,
+          args: [id],
+        });
+        summary.held++;
+        continue;
+      }
+    }
+
     if (effectiveKey === 'EMAIL' && notification.entityType === 'work_order' && notification.entityId) {
       if (row.recipient_contractor_id != null) notification.portal = 'contractor';
       else if (row.recipient_technician_id != null) notification.portal = 'technician';
@@ -376,7 +407,7 @@ export async function runDispatch(
           sql: `SELECT id FROM notifications
                  WHERE org_id = ? AND entity_type = 'work_order' AND entity_id = ?
                    AND (channel = 'EMAIL' OR (channel = 'SMS' AND error = 'sms monthly cap reached, delivered by email'))
-                   AND status IN ('SENT', 'READ') AND id <> ?
+                   AND status IN ('SENT', 'READ') AND sent_at IS NOT NULL AND id <> ?
                    AND recipient_user_id IS ? AND recipient_contractor_id IS ? AND recipient_technician_id IS ?
                  ORDER BY sent_at, created_at, rowid LIMIT 1`,
           args: [orgId, notification.entityId, id,

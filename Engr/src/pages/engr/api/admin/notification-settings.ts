@@ -1,3 +1,4 @@
+import { policyForm } from '@engr/notify/emailPolicy';
 export const prerender = false;
 
 import type { APIRoute } from 'astro';
@@ -21,6 +22,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
     await getDb(getEngrEnv(), locals),
     { orgId: engr.orgId, userId: engr.userId },
     {
+      emailPolicy: form.has('firstRunEat') ? policyForm(form) : undefined,
       emailEnabled: form.get('email_enabled') === '1',
       smsEnabled: form.get('sms_enabled') === '1',
       quietStart: String(form.get('quiet_start') ?? '').trim(),

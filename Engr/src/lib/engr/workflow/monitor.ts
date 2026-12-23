@@ -59,7 +59,7 @@ type Source = { alias: string; select: string; from: string; where: string };
 const sources: Record<Kind, Source> = {
   service_request: {
     alias: 'sr',
-    select: `sr.request_no ref,sr.updated_at since,sr.assigned_engineer_id person,u.full_name owner,sr.raised_by maker,
+    select: `sr.priority,sr.request_no ref,sr.updated_at since,sr.assigned_engineer_id person,u.full_name owner,sr.raised_by maker,
  (SELECT w.status FROM work_orders w WHERE w.org_id=sr.org_id AND w.request_id=sr.id AND w.deleted_at IS NULL AND w.status<>'CANCELLED' ORDER BY w.created_at DESC,w.rowid DESC LIMIT 1) latest,
  EXISTS(SELECT 1 FROM rfqs q WHERE q.org_id=sr.org_id AND q.request_id=sr.id AND q.status IN ('OPEN','SENT_TO_PROCUREMENT')) sourcing`,
     from: "service_requests sr LEFT JOIN users u ON u.id=sr.assigned_engineer_id AND u.org_id=sr.org_id AND u.deleted_at IS NULL AND u.status='ACTIVE'",
@@ -67,7 +67,7 @@ const sources: Record<Kind, Source> = {
   },
   work_order: {
     alias: 'wo',
-    select: `wo.wo_no ref,wo.updated_at since,CASE WHEN wo.status='CREATED' AND wo.source='REQUEST' THEN (${contractorReady}) END ready,wo.source,wo.created_by maker,wo.contractor_id vendor,wo.technician_id tech,
+    select: `(SELECT priority FROM service_requests WHERE org_id=wo.org_id AND id=wo.request_id) priority,wo.wo_no ref,wo.updated_at since,CASE WHEN wo.status='CREATED' AND wo.source='REQUEST' THEN (${contractorReady}) END ready,wo.source,wo.created_by maker,wo.contractor_id vendor,wo.technician_id tech,
  c.name contractor,t.full_name technician,s.station_manager_id person,u.full_name owner,
  (${pendingArrival}) arrival,(SELECT max(sa.created_at) FROM site_arrivals sa WHERE sa.org_id=wo.org_id AND sa.work_order_id=wo.id AND sa.confirmation_status='PENDING') requested,
  wo.contractor_accepted_at accepted,wo.created_at started,sl.response_hours,sl.resolution_hours,
@@ -393,6 +393,8 @@ export function describe(kind: Kind, r: Row, policy: Policy) {
   return {
     kind,
     id,
+    priority: String(r.priority ?? ''),
+    routed: kind==='service_request' && !!r.person,
     ref: String(r.ref),
     code,
     status,

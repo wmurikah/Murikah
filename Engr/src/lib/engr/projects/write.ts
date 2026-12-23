@@ -91,7 +91,8 @@ export async function changeProject(
   const exists = async (sql: string, ...args: InValue[]) =>
     (await run(sql, ...args)).rows.length > 0;
   const recipients = new Set<string>();
-  let taskId: string | null = null,
+  let reviewCost = '',
+    taskId: string | null = null,
     event = '',
     detail = note,
     reference = '';
@@ -460,6 +461,7 @@ export async function changeProject(
           'stale',
         );
         taskId = task.id;
+        reviewCost = val('cost');
         event = 'Cost revised';
         detail =
           String(cost.reference) +
@@ -677,9 +679,10 @@ export async function changeProject(
           check(access.log);
           const amount = money(val('amount'));
           check(amount > 0 && name && name.length <= 120, 'invalid');
+          reviewCost = uid();
           await run(
             'INSERT INTO project_internal_costs(id,org_id,project_id,task_id,reference,amount_minor,maker_id) VALUES(?,?,?,?,?,?,?)',
-            uid(),
+            reviewCost,
             org,
             id,
             t.id,
@@ -821,7 +824,11 @@ export async function changeProject(
         await enqueue(tx, org, {
           recipientType: 'user',
           recipientId,
-          templateKey: 'project.update',
+          templateKey: reviewCost
+            ? 'project.cost.' + reviewCost
+            : taskId
+              ? 'project.update.' + taskId
+              : 'project.update',
           entityType: 'project',
           entityId: id,
           subject: reference + ' · ' + event,

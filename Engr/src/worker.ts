@@ -1,3 +1,4 @@
+import { scanEmailSchedule } from './lib/engr/notify/schedule';
 import astro from '@astrojs/cloudflare/entrypoints/server';
 import { getEngrEnv } from './lib/engr/env';
 import { getDeliveryEnv } from './lib/engr/notify/env';
@@ -87,6 +88,13 @@ export default {
             await runPmScan(db, delivery, systemClock, { orgLimit: 50, scheduleLimit: 200 });
           }
           if (controller.cron !== DAILY_PM_CRON) {
+            if (delivery.mode === 'production' && delivery.email) {
+              try {
+                await scanEmailSchedule(db, systemClock.now());
+              } catch (error) {
+                console.error('[engr.email] schedule scan failed', error);
+              }
+            }
             try {
               await scanWorkflowAlerts(db);
             } catch (error) {

@@ -1,4 +1,4 @@
-import { safeMfaNext } from './mfaGate.ts';
+import { pageDestination } from './mfaGate.ts';
 
 export interface SensitiveActionContext {
   engr?: { mfaEnforced?: boolean; mfaEnabled: boolean; mfaVerifiedAt: number };
@@ -51,12 +51,11 @@ export function requireFreshMfa(
   if (referrer) {
     try {
       const candidate = new URL(referrer);
-      if (candidate.origin === origin) next = safeMfaNext(candidate.pathname, origin);
+      if (candidate.origin === origin) next = pageDestination(candidate.pathname, candidate);
     } catch {
       // An invalid or cross-origin Referer cannot control the redirect.
     }
   }
-  const location =
-    decision === 'enroll' ? destination : `${destination}?next=${encodeURIComponent(next)}`;
+  const location = `${destination}?next=${encodeURIComponent(next)}`;
   return new Response(null, { status: 303, headers: { location, 'cache-control': 'no-store' } });
 }
