@@ -22,6 +22,7 @@ export interface DeliveryEnv {
   /** Shared secret guarding the cron endpoints. */
   cronSecret: string | null;
   /** Shared secret verifying provider delivery-receipt webhooks. */
+  resendSecret?: string | null;
   webhookSecret: string | null;
 }
 
@@ -50,6 +51,7 @@ export function getDeliveryEnv(): DeliveryEnv {
     email,
     authMessageKey: nonEmpty(env.ENGR_AUTH_MESSAGE_KEY),
     cronSecret: nonEmpty(env.ENGR_CRON_SECRET),
+    resendSecret: nonEmpty(env.ENGR_RESEND_SIGNING_SECRET),
     webhookSecret: nonEmpty(env.ENGR_WEBHOOK_SECRET),
   };
 }

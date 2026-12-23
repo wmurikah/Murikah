@@ -3,6 +3,7 @@ import astro from '@astrojs/cloudflare/entrypoints/server';
 import { getEngrEnv } from './lib/engr/env';
 import { getDeliveryEnv } from './lib/engr/notify/env';
 import { getDb } from './lib/engr/db';
+import { ensureLedger } from './lib/engr/notify/delivery';
 import { runDispatch } from './lib/engr/notify/dispatch';
 import { scanWorkflowAlerts } from './lib/engr/workflow/alerts';
 import { runPmScan } from './lib/engr/workflow/pmScan';
@@ -84,12 +85,18 @@ export default {
         try {
           const db = await getDb(getEngrEnv());
           const delivery = getDeliveryEnv();
+          // Give delivery a separate subrequest budget from workflow scans.
+          if (controller.cron === '* * * * *') {
+            await runDispatch(db, delivery, systemClock, { limit: 200, externalLimit: 2 });
+            return;
+          }
           if (controller.cron === DAILY_PM_CRON) {
             await runPmScan(db, delivery, systemClock, { orgLimit: 50, scheduleLimit: 200 });
           }
           if (controller.cron !== DAILY_PM_CRON) {
             if (delivery.mode === 'production' && delivery.email) {
               try {
+                await ensureLedger(db);
                 await scanEmailSchedule(db, systemClock.now());
               } catch (error) {
                 console.error('[engr.email] schedule scan failed', error);
@@ -101,7 +108,6 @@ export default {
               console.error('[engr.alerts] scan failed', error);
             }
           }
-          await runDispatch(db, delivery, systemClock, { limit: 200 });
         } catch (err) {
           console.error('[engr.cron] scheduled run failed', err);
         }

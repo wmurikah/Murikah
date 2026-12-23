@@ -59,7 +59,9 @@ export async function listRecentFailed(
 ): Promise<FailedRow[]> {
   const res = await db.execute({
     sql: `SELECT n.id, n.channel, n.subject, n.error, n.created_at,
-                 CASE WHEN COALESCE(n.template_key, '') NOT IN ('auth.invitation','auth.password.reset')
+                 CASE WHEN EXISTS(SELECT 1 FROM email_delivery d WHERE d.notification_id=n.id
+                   AND (d.review IS NOT NULL OR d.accepted_at IS NOT NULL)) THEN 0
+                   WHEN COALESCE(n.template_key, '') NOT IN ('auth.invitation','auth.password.reset')
                       THEN 1 ELSE EXISTS (
                         SELECT 1 FROM auth_tokens t
                          WHERE t.org_id = n.org_id AND t.user_id = n.recipient_user_id
@@ -95,6 +97,8 @@ export async function retryFailed(
     const res = await tx.execute({
       sql: `UPDATE notifications SET status = 'QUEUED', error = NULL, sent_at = NULL
            WHERE id = ? AND org_id = ? AND status = 'FAILED'
+             AND NOT EXISTS (SELECT 1 FROM email_delivery d WHERE d.notification_id=notifications.id
+               AND (d.review IS NOT NULL OR d.accepted_at IS NOT NULL))
              AND (COALESCE(template_key, '') NOT IN ('auth.invitation','auth.password.reset')
                   OR EXISTS (
                     SELECT 1 FROM auth_tokens t

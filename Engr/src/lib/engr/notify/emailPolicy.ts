@@ -19,6 +19,8 @@ export const defaults = {
   contractorHours: 24,
   projects: true,
   suppressClosed: true,
+  ccInternal: true,
+  ccContractor: true,
   ccAssignedEngineer: true,
   ccUserIds: [] as string[],
 };
@@ -31,7 +33,8 @@ export const switches = {
   contractors: 'Contractor and technician reminders',
   projects: 'Project updates and reminders',
   suppressClosed: 'Suppress obsolete action emails after closure or cancellation',
-  ccAssignedEngineer: 'Copy the assigned engineer on work order reminders',
+  ccInternal: 'CC Hass staff on internal operations emails',
+  ccContractor: 'CC Hass staff on contractor and technician operations emails',
 };
 export const hourFields = {
   beforeHours: 'Before deadline (0 disables)',
@@ -71,15 +74,21 @@ export function validPolicy(p: EmailPolicy) {
 }
 export function parseEmailPolicy(raw: unknown): EmailPolicy {
   try {
-    const p = JSON.parse(String(raw));
+    const p = { ccInternal: true, ccContractor: true, ...JSON.parse(String(raw)) };
     if (validPolicy(p)) return p;
   } catch {
     /* Fail closed on a missing or invalid policy. */
   }
-  return { ...defaults, enabled: false, ccAssignedEngineer: false };
+  return {
+    ...defaults,
+    enabled: false,
+    ccAssignedEngineer: false,
+    ccInternal: false,
+    ccContractor: false,
+  };
 }
 export function policyForm(form: FormData): EmailPolicy {
-  const p = { ...defaults };
+  const p = { ...defaults, ccAssignedEngineer: false };
   for (const k of Object.keys(switches) as (keyof typeof switches)[]) p[k] = form.has(k);
   for (const k of Object.keys(hourFields) as (keyof typeof hourFields)[])
     p[k] = Number(form.get(k) || NaN);

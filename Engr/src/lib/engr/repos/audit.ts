@@ -100,10 +100,11 @@ export async function listNotificationAuditRows(
         args: [orgId, cap],
       },
       {
-        sql: `SELECT n.id, n.channel, n.template_key, n.subject, n.status, n.error,
+        sql: `SELECT n.id, n.channel, n.template_key, n.subject, n.status, n.error,d.review,d.lease_until,d.accepted_at,
                      COALESCE(n.sent_at, n.created_at) AS occurred_at,
                      COALESCE(ru.full_name, co.name, te.full_name) AS recipient_name
                 FROM notifications n
+           LEFT JOIN email_delivery d ON d.notification_id=n.id
                      ${RECIPIENT_JOINS}
                WHERE n.org_id = ?
                  AND NOT EXISTS (
@@ -144,12 +145,14 @@ export async function listNotificationAuditRows(
       notificationId: String(r.id),
       occurredAt: String(r.occurred_at),
       actorName: 'System',
-      action: 'Recorded notification',
+      action: r.review ? 'Check Resend' : r.accepted_at ? 'Provider accepted' : 'Recorded notification',
       channel: String(r.channel),
       recipient: nullable(r.recipient_name) ?? 'Recipient unavailable',
       templateKey: nullable(r.template_key),
       subject: nullable(r.subject),
-      status: String(r.status),
+      status: r.review ? 'UNCONFIRMED' : r.status==='QUEUED' && String(r.lease_until)>new Date().toISOString() ? 'PROCESSING' :
+        r.status==='READ' && r.channel==='EMAIL' ? 'SUPPRESSED' :
+        r.status==='SENT' && r.channel==='EMAIL' && !r.accepted_at ? 'UNCONFIRMED' : String(r.status),
       reason: nullable(r.error)?.replace(/https?:\/\/[^\s"'<>]+/gi, '[link withheld]') ?? null,
       currentStatus: String(r.status),
     });

@@ -80,7 +80,19 @@ export const emailChannel: Channel = {
           ...(cc.length ? { cc } : {}),
         }),
       });
-      if (res.status === 429 && notification.templateKey?.startsWith('scheduled.'))
+      if (res.status === 409) {
+        const error = (await res.json().catch(() => ({}))) as { name?: string };
+        if (error.name === 'concurrent_idempotent_requests')
+          return { outcome: 'deferred', message: 'Resend request in progress' };
+        return {
+          outcome: 'failed',
+          review: true,
+          message: 'Resend key already used. Check the provider before retrying.',
+        };
+      }
+      if (res.status >= 500 && notification.templateKey?.startsWith('scheduled.'))
+        return { outcome: 'deferred', message: 'Resend temporarily unavailable' };
+      if (res.status === 429)
         return { outcome: 'deferred', message: 'Email rate limit reached. Retry next cycle.' };
       if (!res.ok) return { outcome: 'failed', message: `resend http ${res.status}` };
       // HTTP success is the provider's acceptance signal. A malformed or empty
@@ -93,6 +105,8 @@ export const emailChannel: Channel = {
       }
       return { outcome: 'sent', providerId };
     } catch (err) {
+      if (notification.templateKey?.startsWith('scheduled.'))
+        return { outcome: 'deferred', message: 'Awaiting Resend confirmation' };
       return {
         outcome: 'failed',
         message: `resend error ${err instanceof Error ? err.message : String(err)}`,

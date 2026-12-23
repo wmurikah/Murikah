@@ -1,11 +1,11 @@
 # Engineering notification delivery rollout
 
-Provider credentials are platform secrets. They are configured once in Cloudflare by a platform operator and are never stored in Turso or exposed to an organisation administrator. Organisation administrators use **Setup → Notification settings** to enable channels, set quiet hours, and set an SMS cap.
+Provider credentials are platform secrets. They are configured once in Cloudflare by a platform operator and are never stored in Turso or exposed to an organisation administrator. Organisation administrators use **Administration → Notification settings** to enable channels, set quiet hours, and set an SMS cap.
 
-## Safe deployment order
+## First-time provider setup
 
 1. Deploy the code containing the fail-closed dispatcher.
-2. Confirm **Setup → Notification settings** says external delivery is not enabled and that queued email/SMS remains queued.
+2. Confirm **Administration → Notification settings** says external delivery is not enabled and that queued email/SMS remains queued.
 3. Configure one provider at a time in Cloudflare **Settings → Variables and secrets → Production**.
 4. Set `ENGR_ENV` to the plain-text value `production` only when at least one provider is complete.
 5. Redeploy, then confirm the provider is shown as **Ready** on the settings page.
@@ -46,9 +46,17 @@ Add:
 | `ENGR_ENV`            | Variable | Exact value `production` enables external delivery |
 | `ENGR_CRON_SECRET`    | Secret   | Protects manual cron endpoints                     |
 | `ENGR_WEBHOOK_SECRET` | Secret   | Protects delivery receipt callbacks                |
+| `ENGR_RESEND_SIGNING_SECRET` | Secret | Signing secret supplied by Resend for this endpoint |
 
-Generate the two shared secrets independently with at least 32 random bytes. Provider-native webhook signatures should replace the shared callback secret in a later security change.
+## Upgrade an existing Engr deployment
 
-## Recovery behavior
+1. Run [015 in Turso](sql/015_email_delivery.sql). This adds a delivery table and index. It preserves notification IDs, the queue, and the existing 014 schedule. The Worker can also create the table and index on its first scheduled run. Leave the existing Resend account and key in place during recovery.
+2. Deploy Engr. Confirm the Cloudflare cron triggers in the built configuration include `* * * * *` for delivery, `*/5 * * * *` for scheduling and `0 3 * * *` for the daily maintenance scan. Allow for Cloudflare trigger propagation.
+3. In Resend add `https://engr.murikah.com/api/webhooks/notifications/resend` for `email.delivered`, `email.bounced`, `email.failed` and `email.suppressed`. Save its signing secret as `ENGR_RESEND_SIGNING_SECRET` in the Engr Worker. The other providers retain their existing shared secret. A missing Resend signing secret prevents receipt verification. Sending still works.
+4. Check **Administration → Audit history → Notification delivery** or run the [read-only check](sql/015_email_check.sql). Acceptance means Resend took the message. Delivery means a recipient mail server accepted it. Check Resend for individual CC outcomes. An email can be accepted even if no delivery receipt has arrived.
 
-On its first dispatcher run, the new code finds legacy rows marked `SENT` with the old `dry-run: non-production, not sent` marker and restores them to `QUEUED`. Unavailable external channels are excluded from dispatch, so their backlog cannot block in-app notifications. Once a provider becomes ready, its queued messages resume automatically.
+The Worker processes up to two external notifications per minute, prioritising account access, manager summaries and escalations. Due actions are selected in groups of up to six stages per five-minute scan. Each email is checked against current work before sending. Empty or expired daily summaries and stale actions are suppressed. The next reminder for the same pending stage uses its last accepted send time and the configured interval.
+
+A three-minute lease prevents two workers handling the same item. Recovery uses the original Resend idempotency key within 23 hours of the initial attempt, allowing a margin before the provider's 24-hour window. The old dispatcher's scheduled claims without an acceptance record are checked after five minutes. Confirmed messages are excluded. Check **Unconfirmed** rows in Resend before taking any action, including when the provider rejects a changed payload. Never reset the entire queue or change keys to bypass a conflict.
+
+Under **Administration → Notification settings**, the two Hass CC switches default to enabled. Operational CC is visible, including to the addressed contractor. Only active staff of the same Hass organisation with an exact `@hasspetroleum.com` address are included. Contractor and external technician identities are excluded. Access links still enforce permissions. Authentication, financial decisions, restricted projects and private management summaries are excluded from broad CC.

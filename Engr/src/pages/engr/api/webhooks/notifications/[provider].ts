@@ -1,21 +1,6 @@
 export const prerender = false;
 
-/**
- * Delivery-receipt webhook seam. Providers (Africa's Talking delivery reports,
- * the email provider's events) call this to report the outcome of a send, and we
- * reconcile the notification's status from the receipt.
- *
- * Verification is by a shared secret (ENGR_WEBHOOK_SECRET), passed as the
- * `x-webhook-secret` header or a `secret` query parameter. Per-provider
- * signature verification (for example Svix for the email provider) can be added
- * here later without changing the route.
- *
- * The receipt must carry a `reference` equal to our notification id; the send
- * integration will pass it through to the provider. Inbound reply handling
- * (two-way SMS) is deliberately out of scope, but the route is shaped to host it
- * later. This endpoint is unauthenticated by session on purpose: it is a machine
- * callback, gated by the shared secret and keyed on an unguessable id.
- */
+import { verifiedResend, resendReceipt } from '@engr/notify/resendReceipt';
 import type { APIRoute } from 'astro';
 import { getEngrEnv } from '@engr/env';
 import { getDeliveryEnv } from '@engr/notify/env';
@@ -42,14 +27,6 @@ function parseReceipt(provider: string, body: Record<string, unknown>): Receipt 
       reason: str(body.status) || null,
     };
   }
-  if (provider === 'resend') {
-    const type = str(body.type).trim();
-    const data = (body.data ?? {}) as Record<string, unknown>;
-    const ref = reference || str(data.reference).trim();
-    if (!ref) return null;
-    const delivered = type === 'email.delivered';
-    return { reference: ref, delivered, reason: delivered ? null : type || null };
-  }
   if (!reference) return null;
   return {
     reference,
@@ -60,6 +37,22 @@ function parseReceipt(provider: string, body: Record<string, unknown>): Receipt 
 
 export const POST: APIRoute = async ({ request, params }) => {
   const delivery = getDeliveryEnv();
+  const provider = str(params.provider).trim();
+  if (provider === 'resend') {
+    if (!delivery.resendSecret)
+      return jsonResponse({ error: 'Resend signing secret required' }, 503);
+    const payload = await verifiedResend(request, delivery.resendSecret);
+    if (!payload) return jsonResponse({ error: 'Invalid signature' }, 401);
+    if (!payload.data?.email_id || typeof payload.data.email_id !== 'string')
+      return jsonResponse({ ignored: true }, 200);
+    const result = await resendReceipt(
+      await getDb(getEngrEnv()),
+      payload.data.email_id,
+      payload.type ?? '',
+    );
+    // Let Resend retry a receipt that raced the provider acknowledgement.
+    return jsonResponse({ result }, result === 'unknown' ? 503 : 200);
+  }
   if (!delivery.webhookSecret) {
     return jsonResponse({ error: 'webhook not configured' }, 503);
   }
@@ -71,7 +64,6 @@ export const POST: APIRoute = async ({ request, params }) => {
     return jsonResponse({ error: 'unauthorised' }, 401);
   }
 
-  const provider = str(params.provider).trim() || 'generic';
   const body = await readBody(request);
   const receipt = parseReceipt(provider, body);
   if (!receipt) {

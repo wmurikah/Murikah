@@ -147,6 +147,11 @@ export async function authMessageForDelivery(
 /** Revoke every still-usable legacy plaintext link before removing it from the
  * queue. This runs even when email delivery or the new encryption key is absent. */
 export async function scrubLegacyAuthMessages(db: Client, now: Date): Promise<number> {
+  // The common path needs no write lock. The transaction re-reads matching
+  // rows, and the dispatcher still refuses all unencrypted auth messages.
+  if (!(await db.execute(`SELECT 1 FROM notifications WHERE channel='EMAIL'
+      AND template_key IN ('auth.invitation','auth.password.reset')
+      AND body LIKE '%/set-password?token=%' LIMIT 1`)).rows.length) return 0;
   const tx = await db.transaction('write');
   try {
     const legacy = await tx.execute({
