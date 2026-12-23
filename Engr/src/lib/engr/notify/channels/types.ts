@@ -29,6 +29,7 @@ export interface DeliveryRecipient {
 export interface SendResult {
   outcome: 'sent' | 'failed' | 'deferred';
   providerId?: string;
+  review?: boolean;
   message?: string;
 }
 

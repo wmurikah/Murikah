@@ -135,6 +135,7 @@ declare namespace Cloudflare {
     EMAIL_API_KEY?: string; // transactional email provider (Resend)
     EMAIL_FROM?: string; // verified sender address
     ENGR_CRON_SECRET?: string; // guards the internal cron endpoints
+    ENGR_RESEND_SIGNING_SECRET?: string;
     ENGR_WEBHOOK_SECRET?: string; // verifies provider delivery-receipt webhooks
 
     // Plain vars.

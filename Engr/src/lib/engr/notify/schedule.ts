@@ -176,6 +176,7 @@ export async function targets(db: Client, org: string, t: Step, mode: string, p:
     return t.person
       ? [user(t.person)]
       : (await managers(db, org)).filter((m) => !t.except?.includes(m.recipientId));
+  if (mode === 'copy' && !p.ccContractor) return [];
   if (mode === 'copy') return (await copyUsers(db, org, t, p)).map((r) => user(r.id));
   return recipients(db, org, t, false);
 }
@@ -187,6 +188,10 @@ export async function copyUsers(db: Client, org: string, t: Task, p: EmailPolicy
     JOIN roles r ON r.id=ur.role_id AND (r.org_id IS NULL OR r.org_id=u.org_id)
     WHERE u.org_id=? AND u.status='ACTIVE' AND u.deleted_at IS NULL AND trim(coalesce(u.email,''))<>''
     AND r.code IN ('ENGINEER','ENGINEERING_MANAGER')
+    AND lower(trim(u.email)) LIKE '%@hasspetroleum.com'
+    AND NOT EXISTS (SELECT 1 FROM contractors c WHERE c.org_id=u.org_id AND (c.portal_user_id=u.id OR lower(trim(c.email))=lower(trim(u.email))))
+    AND NOT EXISTS (SELECT 1 FROM technicians x WHERE x.org_id=u.org_id AND (x.portal_user_id=u.id OR lower(trim(x.email))=lower(trim(u.email))))
+    AND NOT EXISTS (SELECT 1 FROM user_roles u2 JOIN roles r2 ON r2.id=u2.role_id WHERE u2.user_id=u.id AND r2.code IN ('CONTRACTOR','TECHNICIAN'))
     AND (u.id IN (SELECT value FROM json_each(?)) OR (? AND u.id IN (
       SELECT s.assigned_engineer_id FROM work_orders w JOIN service_requests s ON s.id=w.request_id AND s.org_id=w.org_id
       WHERE w.id=? AND w.org_id=u.org_id AND s.deleted_at IS NULL)))
@@ -258,6 +263,12 @@ async function scheduleOrg(db: Client, org: string, now: Date) {
           day,
         );
   }
+  // Persist the summary independently, so an interrupted scan cannot lose it.
+  let inserted = 0;
+  if (batch.length) {
+    inserted = (await db.batch(batch, 'write')).reduce((sum, r) => sum + r.rowsAffected, 0);
+    batch.length = 0;
+  }
   if (p.reminders) {
     const tasks: Step[] = await loadTasks(db, org, kinds, await loadPolicy(db, org));
     if (p.projects) tasks.push(...(await projectSteps(db, org)));
@@ -270,17 +281,23 @@ async function scheduleOrg(db: Client, org: string, now: Date) {
       status: string;
     }>(
       db,
-      `SELECT body,template_key,created_at,sent_at,status FROM notifications WHERE org_id=? AND channel='EMAIL'
+      `SELECT n.body,n.template_key,n.created_at,coalesce(
+         (SELECT max(a.created_at) FROM audit_logs a WHERE a.org_id=n.org_id AND a.entity_type='notification'
+          AND a.entity_id=n.id AND a.action='notification.sent' AND a.created_at>=n.sent_at
+          AND NOT EXISTS (SELECT 1 FROM email_delivery ed WHERE ed.notification_id=n.id)), n.sent_at) AS sent_at,n.status
+       FROM notifications n WHERE n.org_id=? AND n.channel='EMAIL'
        AND template_key LIKE 'scheduled.%' AND body IS NOT NULL AND entity_id IN (SELECT value FROM json_each(?))
-       AND (template_key='scheduled.escalation' OR status='QUEUED' OR coalesce(sent_at,created_at)>=?)`,
+       AND (template_key='scheduled.escalation' OR status='QUEUED' OR coalesce(n.sent_at,n.created_at)>=?)`,
       org,
       JSON.stringify([...new Set(tasks.map((t) => t.id))]),
-      new Date(now.getTime() - Math.max(p.repeatHours, p.contractorHours, 24) * hour).toISOString(),
+      new Date(
+        now.getTime() - (Math.max(p.repeatHours, p.contractorHours, 24) + 1) * hour,
+      ).toISOString(),
     );
     const last = new Map<string, number>();
     for (const h of history) {
-      const [stage, phase] = h.body.split('.');
-      const k = stage + h.template_key + (h.template_key === 'scheduled.copy' ? phase : '');
+      const [stage] = h.body.split('.');
+      const k = stage + h.template_key;
       last.set(
         k,
         h.status === 'QUEUED'
@@ -289,6 +306,7 @@ async function scheduleOrg(db: Client, org: string, now: Date) {
       );
     }
     let stages = 0;
+    tasks.sort((a, b) => Number(b.priority === 'CRITICAL') - Number(a.priority === 'CRITICAL'));
     for (const t of tasks) {
       const rule = reminder(p, t, now);
       if (!rule) continue;
@@ -296,20 +314,13 @@ async function scheduleOrg(db: Client, org: string, now: Date) {
       const modes: string[] = [];
       if (!rule.external || p.contractors) modes.push(rule.phase);
       if (rule.escalate) modes.push('escalation');
-      if (
-        rule.external &&
-        p.contractors &&
-        t.kind === 'work_order' &&
-        (p.ccAssignedEngineer || p.ccUserIds.length)
-      )
-        modes.push('copy');
       const notified = new Set<string>();
       // Never send an escalation to an owner who is already receiving the same
       // stage reminder, including when the escalation falls on a later scan.
       let owners: Target[] | undefined;
       const size = batch.length;
       for (const mode of modes) {
-        const recent = last.get(fp + 'scheduled.' + mode + (mode === 'copy' ? rule.phase : ''));
+        const recent = last.get(fp + 'scheduled.' + mode);
         if (
           recent &&
           (mode === 'escalation' ||
@@ -331,21 +342,19 @@ async function scheduleOrg(db: Client, org: string, now: Date) {
           const title =
             mode === 'escalation'
               ? 'Escalation'
-              : mode === 'copy'
-                ? 'Follow-up'
-                : mode === 'before'
-                  ? 'Due soon'
-                  : mode === 'overdue'
-                    ? 'Overdue'
-                    : 'Pending';
+              : mode === 'before'
+                ? 'Due soon'
+                : mode === 'overdue'
+                  ? 'Overdue'
+                  : 'Pending';
           await queue(target, mode, title + ' · ' + t.ref, t.kind, t.id, stamp);
         }
       }
-      if (batch.length > size && ++stages >= 40) break;
+      if (batch.length > size && ++stages >= 6) break;
     }
   }
-  if (!batch.length) return 0;
-  return (await db.batch(batch, 'write')).reduce((sum, r) => sum + r.rowsAffected, 0);
+  if (!batch.length) return inserted;
+  return inserted + (await db.batch(batch, 'write')).reduce((sum, r) => sum + r.rowsAffected, 0);
 }
 
 export async function scanEmailSchedule(db: Client, now = new Date()) {

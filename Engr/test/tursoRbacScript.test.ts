@@ -58,6 +58,11 @@ test('Turso Web RBAC script upgrades migration 005 without transaction keywords 
     await stationAffiliateWithinTenant.up(client);
     await attachmentContent.up(client);
     await projects.up(client);
+    const delivery = readFileSync(new URL('../docs/sql/015_email_delivery.sql',import.meta.url),'utf8');
+    assert.doesNotMatch(delivery,/\b(BEGIN|END|COMMIT|ROLLBACK)\b/i);
+    await client.executeMultiple(delivery);
+    await client.executeMultiple(delivery);
+    await client.executeMultiple(readFileSync(new URL('../docs/sql/015_email_check.sql',import.meta.url),'utf8'));
     await verifySchemaContract(client);
     const check = readFileSync(
       new URL('../db/turso-web/13_check_comprehensive_rbac.sql', import.meta.url),

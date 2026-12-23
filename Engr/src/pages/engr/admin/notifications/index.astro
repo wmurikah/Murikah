@@ -1,7 +1,7 @@
 ---
 export const prerender = false;
 
-import { ccChoices, defaults, emailFormDefaults, hourFields, switches } from '@engr/notify/emailPolicy';
+import { defaults, emailFormDefaults, hourFields, switches } from '@engr/notify/emailPolicy';
 import EngrLayout from '@/layouts/EngrLayout.astro';
 import { can } from '@engr/auth/rbac';
 import { getEngrEnv } from '@engr/env';
@@ -18,7 +18,7 @@ const settings = allowed
   ? await getNotificationSettings(await getDb(getEngrEnv(), Astro.locals), engr.orgId)
   : { emailEnabled: false, smsEnabled: false, quietStart: '', quietEnd: '', smsMonthlyCap: null };
 const db = allowed ? await getDb(getEngrEnv(), Astro.locals) : null;
-const people = db ? await ccChoices(db, engr.orgId) : [];
+
 const policy = db ? await emailFormDefaults(db, engr.orgId) : defaults;
 const readiness = deliveryReadiness(getDeliveryEnv());
 ---
@@ -255,26 +255,11 @@ const readiness = deliveryReadiness(getDeliveryEnv());
               immediate escalation.
             </p>
           </fieldset>
-          <details class="engr-field engr-formgrid__full">
-            <summary>Designated CC recipients ({policy.ccUserIds.length})</summary>
-            <p>
-              Choose up to 10 engineers for request and work order reminders. Each must have access
-              to the record. External recipients receive separate emails.
-            </p>
-            <div class="mail-settings">
-              {people.map((u) => (
-                <label>
-                  <input
-                    type="checkbox"
-                    name="ccUserIds"
-                    value={u.id}
-                    checked={policy.ccUserIds.includes(u.id)}
-                  />{' '}
-                  {u.name}
-                </label>
-              ))}
-            </div>
-          </details>
+          <p class="engr-field__hint engr-formgrid__full">
+            CC uses active @hasspetroleum.com staff accounts. Contractors can see copied addresses.
+            Sign-in, financial, project and manager summary emails stay private.
+            {readiness.email.ready && !getDeliveryEnv().resendSecret && <span>Delivery receipts need the Resend signing secret.</span>}
+          </p>
           <div class="engr-actionbar engr-formgrid__full">
             <button type="submit" class="engr-btn engr-btn--primary">
               Save settings

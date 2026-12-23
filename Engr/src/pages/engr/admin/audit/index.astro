@@ -101,7 +101,7 @@ for (const row of deliveryRows) {
                     {row.subject ?? 'Notification'}
                     {row.templateKey && <span class="engr-muted"> ({row.templateKey})</span>}
                   </td>
-                  <td>{row.action}</td>
+                  <td>{row.channel==='EMAIL' && row.action==='sent' ? 'Resend accepted' : row.action}</td>
                   <td><span class="engr-status">{label(row.status)}</span></td>
                   <td>{row.reason ?? '—'}</td>
                   {canRetry && (

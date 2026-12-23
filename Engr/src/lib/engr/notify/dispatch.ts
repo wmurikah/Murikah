@@ -1,26 +1,7 @@
 import { prepareEmail } from './prepareEmail.ts';
-/**
- * The notification dispatcher: the only reader of QUEUED rows. Producers only
- * ever insert QUEUED; this drains them. The notifications table is the contract,
- * so this can be a Cron drain now and a queue consumer later with no change to
- * any producer.
- *
- * Safety:
- *  - Each row is claimed atomically before sending: UPDATE ... SET status='SENT'
- *    WHERE id = ? AND status = 'QUEUED'. Only the run that changes exactly one
- *    row owns it, so overlapping runs cannot double-send. The enum has no
- *    intermediate state, so the claim is the SENT write; a provider failure then
- *    flips the row to FAILED. There is a small crash window (claimed SENT, the
- *    process dies before the provider call); the delivery-receipt webhook
- *    reconciles it, which is acceptable for reminders.
- *  - Rows are read oldest-first across all orgs, so one org's backlog cannot
- *    starve another within a bounded batch.
- *  - The production gate lives in the adapters. Outside production, or when a
- *    provider is unconfigured, the claimed row is restored to QUEUED.
- *  - Rows incorrectly marked SENT by the old dry-run behavior are recovered.
- *  - Quiet hours hold SMS and EMAIL (left QUEUED) and deliver only IN_APP.
- *  - SMS metering falls back to EMAIL then IN_APP when an org is over its cap.
- */
+import { ensureLedger, reconcile, claimEmail, startEmail, finishEmail } from './delivery.ts';
+// EMAIL stays queued under a short lease through validation and submission.
+// SMS and in-app keep their existing claim and metering rules.
 import type { Client } from '@libsql/client/web';
 import type { Clock } from '../time';
 import { eatMinutesOfDay, eatYearMonth } from '../time.ts';
@@ -40,6 +21,7 @@ import {
 
 export interface DispatchOptions {
   limit: number;
+  externalLimit?: number;
   /** Optional immediate drain for a newly queued authentication email. */
   notificationId?: string;
 }
@@ -137,6 +119,7 @@ export async function runDispatch(
   clock: Clock,
   options: DispatchOptions,
 ): Promise<DispatchSummary> {
+  let remaining = options.externalLimit;
   const now = clock.now();
   const nowIso = now.toISOString();
   const nowMin = eatMinutesOfDay(now);
@@ -149,6 +132,7 @@ export async function runDispatch(
     skipped: 0,
     recovered: 0,
   };
+  await ensureLedger(db);
   const policies = new Map<string, OrgPolicy>();
 
   // Repair rows consumed by the former dry-run behavior. Once requeued, the
@@ -160,6 +144,9 @@ export async function runDispatch(
     args: [],
   });
   summary.recovered = recovered.rowsAffected;
+  const readiness = deliveryReadiness(env);
+  if (readiness.email.ready && !options.notificationId)
+    summary.recovered += await reconcile(db, now);
 
   // Old plaintext links must never be sent by this Worker. Revoke and redact
   // them before selecting any rows, even if email delivery is disabled. Remove
@@ -171,7 +158,6 @@ export async function runDispatch(
   // here also prevents a large held backlog from starving deliverable in-app
   // notifications behind the batch limit. Adapters retain their own deferred
   // guard as defence in depth.
-  const readiness = deliveryReadiness(env);
   const unavailable = await db.execute({
     sql: `SELECT COUNT(*) AS n FROM notifications
            WHERE status = 'QUEUED'
@@ -230,18 +216,39 @@ export async function runDispatch(
     });
   }
 
+  if (remaining !== undefined && !options.notificationId) {
+    const inApp = await db.execute({
+      sql: `UPDATE notifications SET status='SENT',sent_at=?
+     WHERE status='QUEUED' AND channel='IN_APP'`,
+      args: [nowIso],
+    });
+    summary.sent += inApp.rowsAffected;
+    summary.scanned += inApp.rowsAffected;
+  }
   const batch = await db.execute({
     sql: `SELECT id, org_id, channel, subject, body, template_key, entity_type, entity_id,
                  recipient_user_id, recipient_contractor_id, recipient_technician_id
-            FROM notifications
+            FROM notifications n
            WHERE status = 'QUEUED'
+             AND NOT EXISTS (SELECT 1 FROM email_delivery d WHERE d.notification_id=n.id
+               AND (d.lease_until>? OR d.accepted_at IS NOT NULL OR d.review IS NOT NULL))
+             AND NOT (channel='EMAIL' AND EXISTS (SELECT 1 FROM audit_logs a WHERE a.org_id=n.org_id
+               AND a.entity_type='notification' AND a.entity_id=n.id AND a.action IN
+               ('notification.sent','notification.provider_delivered','notification.provider_failed')))
              AND (channel = 'IN_APP'
                   OR (channel = 'EMAIL' AND ? = 1)
                   OR (channel = 'SMS' AND ? = 1))
              ${options.notificationId ? 'AND id = ?' : ''}
-        ORDER BY created_at ASC
+        ORDER BY CASE
+          WHEN template_key IN ('auth.password.reset','auth.invitation') THEN 0
+          WHEN error IS NOT NULL AND error NOT LIKE 'Recovering unconfirmed%' THEN 5
+          WHEN template_key IN ('scheduled.daily','scheduled.weekly') THEN 1
+          WHEN template_key='scheduled.escalation' THEN 2
+          WHEN template_key='scheduled.copy' THEN 4
+          ELSE 3 END,created_at ASC,n.rowid
            LIMIT ?`,
     args: [
+      nowIso,
       readiness.email.ready ? 1 : 0,
       readiness.sms.ready ? 1 : 0,
       ...(options.notificationId ? [options.notificationId] : []),
@@ -251,6 +258,7 @@ export async function runDispatch(
 
   for (const raw of batch.rows) {
     const row = raw as Record<string, unknown>;
+    if (remaining !== undefined && remaining <= 0) break;
     summary.scanned += 1;
     const id = String(row.id);
     const orgId = String(row.org_id);
@@ -286,23 +294,70 @@ export async function runDispatch(
       continue;
     }
 
-    // Claim the row before any send. Only the run that changes one row owns it.
-    const claim = await db.execute({
-      sql: `UPDATE notifications SET status = 'SENT', sent_at = ? WHERE id = ? AND status = 'QUEUED'`,
-      args: [nowIso, id],
-    });
-    if (claim.rowsAffected !== 1) {
-      summary.skipped += 1; // Another run claimed it first.
+    if (channel !== 'IN_APP' && remaining !== undefined) {
+      remaining--;
+    }
+    // SMS cap fallback must not send a second copy of the same email.
+    if (
+      channel === 'SMS' &&
+      policy.smsCap != null &&
+      policy.smsUsage >= policy.smsCap &&
+      row.template_key
+    ) {
+      const twin = await db.execute({
+        sql: `SELECT 1 FROM notifications n JOIN notifications s ON s.id=?
+        WHERE n.org_id=s.org_id AND n.channel='EMAIL' AND n.template_key=s.template_key
+        AND n.entity_type IS s.entity_type AND n.entity_id IS s.entity_id
+        AND n.recipient_user_id IS s.recipient_user_id AND n.recipient_contractor_id IS s.recipient_contractor_id
+        AND n.recipient_technician_id IS s.recipient_technician_id AND n.body IS s.body
+        AND abs(julianday(n.created_at)-julianday(s.created_at))<60.0/86400 LIMIT 1`,
+        args: [id],
+      });
+      if (twin.rows.length) {
+        await db.execute({
+          sql: `UPDATE notifications SET status='READ',error='SMS cap reached. Email already queued separately.' WHERE id=? AND status='QUEUED'`,
+          args: [id],
+        });
+        summary.skipped++;
+        continue;
+      }
+    }
+    const email =
+      channel === 'EMAIL' ||
+      (channel === 'SMS' && policy.smsCap != null && policy.smsUsage >= policy.smsCap);
+    const lease = email ? await claimEmail(db, id, clock.now()) : null;
+    if (
+      email
+        ? !lease
+        : !(
+            await db.execute({
+              sql: `UPDATE notifications SET status='SENT',sent_at=? WHERE id=? AND status='QUEUED'`,
+              args: [nowIso, id],
+            })
+          ).rowsAffected
+    ) {
+      summary.skipped++;
       continue;
     }
-
+    const finish = async (
+      status: 'SENT' | 'FAILED' | 'QUEUED' | 'READ',
+      reason: string | null,
+      providerId?: string,
+      review = false,
+      copies: string[] = [],
+    ) => {
+      if (lease)
+        return finishEmail(db, id, lease, clock.now(), status, reason, providerId, review, copies);
+      const res = await db.execute({
+        sql: `UPDATE notifications SET status=?,error=?,sent_at=? WHERE id=? AND status='SENT'`,
+        args: [status, reason, status === 'SENT' ? nowIso : null, id],
+      });
+      return !!res.rowsAffected;
+    };
     const recipient = await resolveRecipient(db, orgId, row);
     if (!recipient) {
       summary.failed += 1;
-      await db.execute({
-        sql: `UPDATE notifications SET status = 'FAILED', error = ? WHERE id = ?`,
-        args: ['recipient not found', id],
-      });
+      await finish('FAILED', 'recipient not found');
       await auditDelivery('failed', 'FAILED', 'recipient not found');
       continue;
     }
@@ -321,13 +376,13 @@ export async function runDispatch(
         : null;
       if (clear === null) {
         summary.failed += 1;
-        await db.execute({
-          sql: `UPDATE notifications SET status = 'FAILED', error = ?
-                 WHERE id = ? AND status = 'SENT'`,
-          args: ['Authentication link could not be verified; request a new one.', id],
-        });
+        await finish('FAILED', 'Authentication link could not be verified; request a new one.');
         await redactAuthMessage(db, id);
-        await auditDelivery('failed', 'FAILED', 'Authentication link could not be verified; request a new one.');
+        await auditDelivery(
+          'failed',
+          'FAILED',
+          'Authentication link could not be verified; request a new one.',
+        );
         continue;
       }
       body = clear;
@@ -363,45 +418,42 @@ export async function runDispatch(
     const adapter = channelFor(effectiveKey);
     if (!adapter) {
       summary.failed += 1;
-      await db.execute({
-        sql: `UPDATE notifications SET status = 'FAILED', error = ? WHERE id = ?`,
-        args: [`no adapter for channel ${effectiveKey}`, id],
-      });
+      await finish('FAILED', `no adapter for channel ${effectiveKey}`);
       await auditDelivery('failed', 'FAILED', `no adapter for channel ${effectiveKey}`);
       continue;
     }
 
     if (effectiveKey === 'EMAIL' && !authTemplate) {
       try {
-        const mail = await prepareEmail(db, notification, row, now);
+        const mail = await prepareEmail(db, notification, row, clock.now(), recipient.email ?? '');
         if (!mail) {
           // No SUPPRESSED enum in the current schema. Keep the deduplication
           // marker out of sent counts and never use it as a thread root.
-          await db.execute({
-            sql: `UPDATE notifications SET status='READ', sent_at=NULL,
-              error='Suppressed: stale action or recipient no longer eligible' WHERE id=?`,
-            args: [id],
-          });
+          await finish('READ', 'Suppressed: stale action or recipient no longer eligible');
           summary.skipped++;
           continue;
         }
         notification.mail = mail;
+        if (mail.cc?.length) {
+          mail.instruction += ' The named recipient owns this action. Copied for information only.';
+        }
       } catch (error) {
         console.error('[engr.email] Review failed', id, error);
-        await db.execute({
-          sql: `UPDATE notifications SET status='QUEUED', sent_at=NULL, error='Email validation deferred' WHERE id=?`,
-          args: [id],
-        });
+        await finish('QUEUED', 'Email validation deferred');
         summary.held++;
         continue;
       }
     }
 
-    if (effectiveKey === 'EMAIL' && notification.entityType === 'work_order' && notification.entityId) {
+    if (
+      effectiveKey === 'EMAIL' &&
+      notification.entityType === 'work_order' &&
+      notification.entityId
+    ) {
       if (row.recipient_contractor_id != null) notification.portal = 'contractor';
       else if (row.recipient_technician_id != null) notification.portal = 'technician';
       // Only reference a previous message addressed to this same recipient on this order.
-      // The current row is already claimed as SENT and must be excluded.
+
       try {
         const previous = await db.execute({
           sql: `SELECT id FROM notifications
@@ -410,10 +462,14 @@ export async function runDispatch(
                    AND status IN ('SENT', 'READ') AND sent_at IS NOT NULL AND id <> ?
                    AND recipient_user_id IS ? AND recipient_contractor_id IS ? AND recipient_technician_id IS ?
                  ORDER BY sent_at, created_at, rowid LIMIT 1`,
-          args: [orgId, notification.entityId, id,
+          args: [
+            orgId,
+            notification.entityId,
+            id,
             row.recipient_user_id == null ? null : String(row.recipient_user_id),
             row.recipient_contractor_id == null ? null : String(row.recipient_contractor_id),
-            row.recipient_technician_id == null ? null : String(row.recipient_technician_id)],
+            row.recipient_technician_id == null ? null : String(row.recipient_technician_id),
+          ],
         });
         if (previous.rows.length) notification.threadRootId = String(previous.rows[0].id);
       } catch {
@@ -422,39 +478,38 @@ export async function runDispatch(
       }
     }
 
+    if (lease && !(await startEmail(db, id, lease, clock.now()))) {
+      summary.skipped++;
+      continue;
+    }
     const result = await adapter.send(notification, recipient, env);
     if (result.outcome === 'sent') {
+      if (!(await finish('SENT', note, result.providerId, false, notification.mail?.cc))) continue;
       summary.sent += 1;
       if (authTemplate) await redactAuthMessage(db, id);
       const errorNote = note || null;
-      if (errorNote) {
-        await db.execute({
-          sql: `UPDATE notifications SET error = ? WHERE id = ?`,
-          args: [errorNote, id],
-        });
-      }
       if (meteredSms && effectiveKey === 'SMS') {
         await bumpSmsUsage(orgId, policy);
       }
       await auditDelivery('sent', 'SENT', errorNote);
     } else if (result.outcome === 'deferred') {
       summary.held += 1;
-      await db.execute({
-        sql: `UPDATE notifications SET status = 'QUEUED', sent_at = NULL, error = ?
-               WHERE id = ? AND status = 'SENT'`,
-        args: [
-          [note, result.message].filter(Boolean).join('; ') || 'delivery is not configured',
-          id,
-        ],
-      });
-      await auditDelivery('deferred', 'QUEUED', [note, result.message].filter(Boolean).join('; '));
+      const reason = [note, result.message].filter(Boolean).join('; ') || 'delivery deferred';
+      await finish('QUEUED', reason);
+      await auditDelivery('deferred', 'QUEUED', reason);
     } else {
       summary.failed += 1;
-      await db.execute({
-        sql: `UPDATE notifications SET status = 'FAILED', error = ? WHERE id = ?`,
-        args: [[note, result.message].filter(Boolean).join('; ') || 'send failed', id],
-      });
-      await auditDelivery('failed', 'FAILED', [note, result.message].filter(Boolean).join('; ') || 'send failed');
+      await finish(
+        'FAILED',
+        [note, result.message].filter(Boolean).join('; ') || 'send failed',
+        undefined,
+        result.review,
+      );
+      await auditDelivery(
+        'failed',
+        'FAILED',
+        [note, result.message].filter(Boolean).join('; ') || 'send failed',
+      );
     }
   }
 

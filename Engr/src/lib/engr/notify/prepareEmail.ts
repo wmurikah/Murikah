@@ -9,9 +9,9 @@ import { workOrderPath } from '../workOrderPath.ts';
 import { kinds, loadPolicy, loadTasks, modules, readTask, type Task } from '../workflow/monitor.ts';
 import { label } from '../workflow/presentation.ts';
 import { recipients } from '../workflow/alerts.ts';
+import { staffCopies } from './distribution.ts';
 import { emailSettings, type EmailPolicy } from './emailPolicy.ts';
 import {
-  copyUsers,
   fingerprint,
   projectSteps,
   reminder,
@@ -255,6 +255,24 @@ export async function prepareEmail(
   n: OutboundNotification,
   row: Record<string, unknown>,
   now: Date,
+  address = '',
+) {
+  const settings = await emailSettings(db, n.orgId);
+  const mail = await buildMail(db, n, row, now, settings);
+  if (!mail || !address || !settings.channel || !settings.configured) return mail;
+  n.mail = mail;
+  const external = !!(row.recipient_contractor_id || row.recipient_technician_id);
+  const cc = await staffCopies(db, n, address, settings.policy, external);
+  if (cc.length) mail.cc = cc;
+  return mail;
+}
+
+async function buildMail(
+  db: Client,
+  n: OutboundNotification,
+  row: Record<string, unknown>,
+  now: Date,
+  settings: Awaited<ReturnType<typeof emailSettings>>,
 ): Promise<Mail | null> {
   const key = n.templateKey ?? '',
     orgId = n.orgId,
@@ -275,7 +293,7 @@ export async function prepareEmail(
   );
   if (!active) return null;
   const org = active.name.replace(/\s+group$/i, '');
-  const { policy: p, channel, configured } = await emailSettings(db, orgId);
+  const { policy: p, channel, configured } = settings;
   const scheduled = key.startsWith('scheduled.');
   const mode = scheduled ? key.slice(10) : '';
   const running = channel && started(p, now);
@@ -588,19 +606,6 @@ export async function prepareEmail(
     mail.heading = 'Assign a technician';
     mail.label = 'Assign technician';
     mail.instruction = 'Choose a technician for this work order.';
-  }
-  if (
-    scheduled &&
-    actionable &&
-    scope === 'org' &&
-    !external &&
-    (kind === 'work_order' || kind === 'service_request') &&
-    (p.ccUserIds.length || p.ccAssignedEngineer)
-  ) {
-    const cc = await copyUsers(db, orgId, task, p);
-    const primary = new Set((await recipients(db, orgId, task, false)).map((a) => a.recipientId));
-    if (to === [...primary].sort()[0])
-      mail.cc = cc.filter((c) => !primary.has(c.id)).map((c) => c.email);
   }
   return mail;
 }

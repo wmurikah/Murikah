@@ -84,7 +84,7 @@ async function fixture(ctx: TestContext) {
     sent.push(JSON.parse(String(options?.body)));
     return new Response('{}', { status: 202 });
   };
-  const drain = (date = first) =>
+  const drain = (date = first, externalLimit?: number) =>
     runDispatch(
       db,
       {
@@ -95,7 +95,7 @@ async function fixture(ctx: TestContext) {
         webhookSecret: null,
       },
       fixedClock(date),
-      { limit: 200 },
+      { limit: 200, externalLimit },
     );
   const scan = (date = first) => scanEmailSchedule(db, date);
   return { db, scan, sent, drain };
@@ -264,28 +264,30 @@ test('recheck cancellations, quiet hours, permission revocation and current proj
   await drain(at(26));
   assert.equal(sent.length, 1);
 });
-test('designated CC is restricted to internal reminders and is revalidated before sending', async (ctx) => {
-  const { db, scan, sent, drain } = await fixture(ctx);
-  await db.execute({
-    sql: "INSERT INTO org_settings(org_id,key,value_json) VALUES('org','engineering_email_v1',?)",
-    args: [
-      JSON.stringify({
-        ...defaults,
-        ccUserIds: ['engineer', 'extra', 'vendor'],
-        contractors: false,
-      }),
-    ],
-  });
+test('CC is current Hass staff only, even with dual roles, a linked contractor, or a similar domain', async (ctx) => {
+  const { db, scan, drain, sent } = await fixture(ctx);
+  await db.executeMultiple(`UPDATE users SET email=id || '@hasspetroleum.com';
+    UPDATE users SET email='field@hasspetroleum.com.example' WHERE id='field';
+    UPDATE users SET email='Engineer@HASSPETROLEUM.COM' WHERE id='engineer';
+    INSERT INTO users(id,org_id,full_name,email) VALUES ('foreign','x','foreign','foreign@hasspetroleum.com'),
+      ('dual','org','dual','dual@hasspetroleum.com'),('linked','org','linked','linked@hasspetroleum.com');
+    INSERT INTO user_roles(user_id,role_id) SELECT 'dual',id FROM roles WHERE code IN ('ENGINEER','CONTRACTOR') AND org_id IS NULL;
+    INSERT INTO contractors(id,org_id,name,email,portal_user_id) VALUES('v2','org','Test','test@example.test','linked');`);
   await scan();
-  await db.execute("DELETE FROM user_roles WHERE user_id='extra'");
+  await db.execute("UPDATE users SET status='SUSPENDED' WHERE id='extra'");
   await drain();
-  assert.equal(sent.length, 2);
   assert.deepEqual(sent.find((m) => m.subject.startsWith('Pending'))?.cc, [
-    'engineer@example.test',
+    'engineer@hasspetroleum.com',
+    'station@hasspetroleum.com',
+  ]);
+  assert.deepEqual(sent.find((m) => m.to[0] === 'vendor@example.test')?.cc, [
+    'engineer@hasspetroleum.com',
+    'manager@hasspetroleum.com',
+    'station@hasspetroleum.com',
   ]);
   assert.equal(sent.find((m) => m.subject.startsWith('Daily'))?.cc, undefined);
+  assert.equal(sent.length, 3);
 });
-
 test('real login, forced password change and MFA handlers return to the emailed action', async (ctx) => {
   const { db } = await fixture(ctx);
   const { registerHooks } = await import('node:module');
@@ -425,21 +427,27 @@ test('project cost, handover, approval boundaries and project switch', async (ct
   assert.equal(sent.length, previous);
 });
 
-test('stale assignment emails are suppressed and a contractor never receives the internal follow-up', async (ctx) => {
+test('stale assignment emails are suppressed and external reminders replace separate copies', async (ctx) => {
   const { db, scan, drain, sent } = await fixture(ctx);
-  await db.executeMultiple(`UPDATE service_requests SET assigned_engineer_id='engineer',status='ACCEPTED';
+  await db.executeMultiple(`UPDATE users SET email='engineer@hasspetroleum.com' WHERE id='engineer';
+ UPDATE service_requests SET assigned_engineer_id='engineer',status='ACCEPTED';
  UPDATE work_orders SET request_id='sr',updated_at='2026-12-22T05:00:00Z';
  INSERT INTO notifications(org_id,channel,recipient_contractor_id,entity_type,entity_id,subject,template_key)
  VALUES('org','EMAIL','v','work_order','wo','Please accept','workorder.assigned');`);
   await scan();
   await drain();
   assert.equal(sent.filter((m) => m.to[0] === 'vendor@example.test').length, 1);
-  const copy = sent.find(
-    (m) => m.to[0] === 'engineer@example.test' && m.text.includes('/workorders/wo'),
-  )!;
-  assert.ok(copy);
-  assert.doesNotMatch(copy.text, /contractor\/workorders/);
-  assert.match(copy.html, /FOR FOLLOW-UP/);
+  const vendor = sent.find((m) => m.to[0] === 'vendor@example.test')!;
+  assert.deepEqual(vendor.cc, ['engineer@hasspetroleum.com']);
+  assert.equal(
+    sent.some((m) => m.to[0] === 'engineer@hasspetroleum.com' && m.text.includes('/workorders/wo')),
+    false,
+  );
+  assert.equal(
+    (await db.execute("SELECT 1 FROM notifications WHERE template_key='scheduled.copy'")).rows
+      .length,
+    0,
+  );
   await scan(at(24));
   await db.execute("UPDATE users SET status='SUSPENDED' WHERE id='vendor'");
   await drain(at(24));
@@ -463,4 +471,192 @@ test('one combined Monday message and a deferred rate-limited delivery retain a 
   assert.match(sent[0].subject, /Weekly/);
   assert.match(sent[0].text, /section=engineering-queue/);
   assert.equal(await scan(at(120)), 0);
+});
+
+test('upgrade recovers interrupted claims with original keys, skips accepted mail and prioritises the summary', async (ctx) => {
+  const { db, scan, drain, sent } = await fixture(ctx);
+  await scan();
+  await db.executeMultiple(`UPDATE notifications SET status='SENT',sent_at='2026-12-23T07:00:12.000Z' WHERE channel='EMAIL';
+    INSERT INTO audit_logs(org_id,action,entity_type,entity_id,after_json)
+    SELECT org_id,'notification.sent','notification',id,'{}' FROM notifications WHERE recipient_contractor_id='v';`);
+  const { rows } = await db.execute(
+    "SELECT id FROM notifications WHERE template_key='scheduled.daily'",
+  );
+  const fetch = globalThis.fetch;
+  const ids: string[] = [];
+  globalThis.fetch = async (url, opts) => {
+    const key = new Headers(opts?.headers).get('Idempotency-Key')!;
+    ids.push(key);
+    const n = (
+      await db.execute({
+        sql: 'SELECT status,sent_at FROM notifications WHERE id=?',
+        args: [key.slice(5)],
+      })
+    ).rows[0];
+    assert.equal(n.status, 'QUEUED');
+    assert.equal(n.sent_at, null);
+    return fetch(url, opts);
+  };
+  await drain(at(1), 1);
+  assert.deepEqual(ids, ['engr-' + rows[0].id]);
+  await drain(at(1), 1);
+  await drain(at(2));
+  assert.equal(ids.length, 2);
+  assert.equal(
+    sent.some((m) => m.to[0] === 'vendor@example.test'),
+    false,
+  );
+  assert.equal(await scan(at(2)), 0);
+  assert.equal((await drain(at(2))).sent, 0);
+});
+
+test('delivery lease excludes overlapping workers and recovers after interruption before POST', async (ctx) => {
+  const { db, scan, drain, sent } = await fixture(ctx);
+  const { claimEmail } = await import('../src/lib/engr/notify/delivery.ts');
+  await scan();
+  const id = String(
+    (await db.execute("SELECT id FROM notifications WHERE template_key='scheduled.daily'")).rows[0]
+      .id,
+  );
+  assert.ok(await claimEmail(db, id, first));
+  await Promise.all([drain(), drain()]);
+  assert.equal(sent.length, 2);
+  await drain(at(1));
+  assert.equal(sent.filter((m) => m.subject.startsWith('Daily')).length, 1);
+  await db.execute('DELETE FROM audit_logs');
+  await drain(at(2));
+  assert.equal(sent.length, 3);
+});
+
+test('ambiguous sends outside the key window and Resend conflicts are held, never replayed', async (ctx) => {
+  const { db, scan, drain, sent } = await fixture(ctx);
+  const { retryFailed } = await import('../src/lib/engr/repos/notifications.ts');
+  await scan();
+  await db.execute(
+    "UPDATE notifications SET status='SENT',sent_at='2026-12-22T06:00:00.000Z' WHERE template_key='scheduled.daily'",
+  );
+  let attempts = 0;
+  globalThis.fetch = async () => {
+    attempts++;
+    return new Response('{"name":"invalid_idempotent_request"}', { status: 409 });
+  };
+  await drain();
+  await drain(at(2));
+  assert.equal(attempts, 2);
+  assert.equal(sent.length, 0);
+  const rows = (await db.execute("SELECT id FROM notifications WHERE status='FAILED'")).rows;
+  assert.equal(rows.length, 3);
+  for (const row of rows) assert.equal(await retryFailed(db, 'org', String(row.id)), false);
+});
+
+test('legacy work order copies are retired only once their matching primary is accepted with CC', async (ctx) => {
+  const { db, scan, drain, sent } = await fixture(ctx);
+  await db.execute("UPDATE users SET email='engineer@hasspetroleum.com' WHERE id='engineer'");
+  await scan();
+  await db.execute(`INSERT INTO notifications(org_id,channel,recipient_user_id,entity_type,entity_id,subject,template_key,body)
+    SELECT org_id,channel,'engineer',entity_type,entity_id,'Legacy','scheduled.copy',body FROM notifications WHERE recipient_contractor_id='v'`);
+  await drain();
+  assert.deepEqual(sent.find((m) => m.to[0] === 'vendor@example.test')?.cc, [
+    'engineer@hasspetroleum.com',
+  ]);
+  assert.equal(sent.length, 3);
+  assert.equal(
+    (await db.execute("SELECT status FROM notifications WHERE template_key='scheduled.copy'"))
+      .rows[0].status,
+    'READ',
+  );
+});
+
+test('Resend signed receipts correlate by provider ID, tolerate replay and keep bounces out of retries', async (ctx) => {
+  const { db, scan, drain } = await fixture(ctx);
+  const { retryFailed } = await import('../src/lib/engr/repos/notifications.ts');
+  const { verifiedResend, resendReceipt } = await import('../src/lib/engr/notify/resendReceipt.ts');
+  const { createHmac } = await import('node:crypto');
+  const body = JSON.stringify({ type: 'email.delivered', data: { email_id: 'provider-1' } });
+  const ts = String(+first / 1000);
+  const secret = 'whsec_' + Buffer.from('mock').toString('base64');
+  const sig = createHmac('sha256', 'mock')
+    .update('event.' + ts + '.' + body)
+    .digest('base64');
+  const req = (value: string) =>
+    new Request('https://engr.murikah.com/api/webhooks/notifications/resend', {
+      method: 'POST',
+      body: value,
+      headers: { 'svix-id': 'event', 'svix-timestamp': ts, 'svix-signature': 'v1,' + sig },
+    });
+  assert.equal(await verifiedResend(req(body + ' '), secret, +first), null);
+  assert.equal(await verifiedResend(req(body), secret, +at(1)), null);
+  assert.equal((await verifiedResend(req(body), secret, +first))?.data?.email_id, 'provider-1');
+  let count = 0;
+  globalThis.fetch = async () => new Response(JSON.stringify({ id: 'provider-' + ++count }));
+  await scan();
+  await drain();
+  assert.equal(await resendReceipt(db, 'provider-1', 'email.delivered'), 'recorded');
+  assert.equal(await resendReceipt(db, 'provider-1', 'email.delivered'), 'ignored');
+  assert.equal(await resendReceipt(db, 'provider-1', 'email.opened'), 'ignored');
+  assert.equal(await resendReceipt(db, 'provider-2', 'email.bounced'), 'recorded');
+  const row = (await db.execute("SELECT id FROM notifications WHERE status='FAILED'")).rows[0];
+  assert.equal(await retryFailed(db, 'org', String(row.id)), false);
+  await drain(at(1));
+  assert.equal(count, 3);
+});
+
+test('a missed reminder delivers once after deployment and only repeats after the full interval while pending', async (ctx) => {
+  const { db, scan, drain, sent } = await fixture(ctx);
+  await scan();
+  await drain(at(2));
+  await scan(at(24));
+  await drain(at(24));
+  const vendor = () => sent.filter((m) => m.to[0] === 'vendor@example.test').length;
+  assert.equal(vendor(), 1);
+  await scan(at(26));
+  await drain(at(26));
+  assert.equal(vendor(), 2);
+  await scan(at(50));
+  await db.execute("UPDATE work_orders SET status='CANCELLED'");
+  await drain(at(50));
+  assert.equal(vendor(), 2);
+});
+
+test('two direct action owners never receive an extra CC and a bystander is copied just once', async (ctx) => {
+  const { db, scan, drain, sent } = await fixture(ctx);
+  await db.executeMultiple(`UPDATE users SET email=id||'@hasspetroleum.com';
+    INSERT INTO user_roles(user_id,role_id) SELECT 'extra',id FROM roles WHERE code='ENGINEERING_MANAGER' AND org_id IS NULL;
+    UPDATE work_orders SET status='CANCELLED'`);
+  await scan();
+  await drain();
+  const reminders = sent.filter((m) => m.subject.startsWith('Pending'));
+  assert.equal(reminders.length, 2);
+  const addresses = reminders.flatMap((m) => m.to.concat(m.cc ?? []));
+  assert.equal(new Set(addresses).size, addresses.length);
+  assert.ok(addresses.includes('station@hasspetroleum.com'));
+});
+
+test('staff CC switches work independently and never include restricted records', async (ctx) => {
+  const { db, scan, drain, sent } = await fixture(ctx);
+  await db.execute("UPDATE users SET email=id||'@hasspetroleum.com'");
+  await db.execute({
+    sql: "INSERT INTO org_settings(org_id,key,value_json) VALUES('org','engineering_email_v1',?)",
+    args: [JSON.stringify({ ...defaults, ccInternal: false })],
+  });
+  await scan();
+  await drain();
+  assert.equal(sent.find((m) => m.subject.startsWith('Pending'))?.cc, undefined);
+  assert.ok(
+    sent.find((m) => m.to[0] === 'vendor@example.test')?.cc?.includes('engineer@hasspetroleum.com'),
+  );
+  const { staffCopies } = await import('../src/lib/engr/notify/distribution.ts');
+  for (const kind of ['bill', 'work_cost', 'project', 'organisation', 'mileage', 'lpo']) {
+    const n = {
+      id: 'x',
+      orgId: 'org',
+      entityType: kind,
+      entityId: 'x',
+      channel: 'EMAIL',
+      body: null,
+      subject: 'Test',
+      templateKey: 'scheduled.pending',
+    };
+    assert.deepEqual(await staffCopies(db, n, 'manager@hasspetroleum.com', defaults, false), []);
+  }
 });

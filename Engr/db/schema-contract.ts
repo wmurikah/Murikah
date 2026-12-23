@@ -48,6 +48,7 @@ export const DOMAIN_TABLES = [
   'payments',
   'attachments',
   'notifications',
+  'email_delivery',
   'audit_logs',
   'org_settings',
   'lpo_lines',
@@ -69,6 +70,7 @@ export const DOMAIN_TABLES = [
 ] as const;
 
 export const REQUIRED_COLUMNS: Record<string, string[]> = {
+  email_delivery: ['notification_id','lease','lease_until','first_submit_at','provider_id','accepted_at','receipt','receipt_at','review'],
   projects: ['org_id', 'station_id', 'manager_id', 'version', 'state', 'budget_minor'],
   project_tasks: ['org_id', 'project_id', 'order_id', 'worker_id', 'owner_id', 'progress'],
   project_members: ['org_id', 'project_id', 'user_id', 'duty'],
